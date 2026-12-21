@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101011">
+<meta name="description" content="Tus MP3, videos y playlists de YouTube y YouTube Music en un solo lugar.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Música">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Música</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="apple-touch-icon" sizes="192x192" href="img/onda-192.png">
+<link rel="manifest" href="app.webmanifest?v=5">
+<link rel="preload" as="font" href="fonts/DMSans_700Bold.ttf" type="font/ttf" crossorigin>
+<link rel="preload" as="image" href="img/sunset.webp">
+<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="studio.css?v=11">
+<script type="module" src="app.js?v=13"></script>
+</head>
+<body data-account-name="__ACCOUNT_NAME__" data-profile="__PROFILE_KEY__" data-logout="__SIGN_OUT__" data-requests-login="__REQUESTS_LOGIN__" data-devices-login="__DEVICES_LOGIN__" data-zip-login="__ZIP_LOGIN__" data-session="__ONDA_SESSION__" data-login="__ONDA_LOGIN__" data-pc-login="__PC_LOGIN__" data-feed-login="__FEED_LOGIN__" data-bulk-login="__BULK_LOGIN__" data-yt-login="__ONDA_YOUTUBE_LOGIN__">
+  <aside id="sidebar">
+    <button class="brand" data-action="home" aria-label="Música, ir al inicio"><img src="icon.svg" alt="">Música</button>
+    <nav id="nav" aria-label="Principal"></nav>
+    <div class="divider"></div>
+    <div class="side-heading"><button data-action="lists" class="see-lists" aria-label="Ver mis playlists"><span class="eyebrow">Mis playlists</span></button><button class="ico" data-action="create" aria-label="Crear playlist" title="Crear playlist" data-icon="plus"></button></div>
+    <div id="side-lists"></div>
+    <button class="nav settings" data-action="settings"><i data-icon="settings"></i>Ajustes</button>
+  </aside>
+  <div id="shell">
+    <header>
+      <button class="brand mobile" data-action="home" aria-label="Música, ir al inicio"><img src="icon.svg" alt="">Música</button>
+      <form class="search" role="search">
+        <i data-icon="search"></i><input type="search" enterkeyhint="search" autocapitalize="none" autocomplete="off" id="query" aria-label="Buscar música" placeholder="Buscar canciones, artistas o álbumes">
+        <button type="button" class="ico" id="clear-search" data-action="clear" data-icon="close" aria-label="Cerrar búsqueda" hidden></button>
+        <kbd>/</kbd>
+      </form>
+      <button class="ico mobile" data-action="search" data-icon="search" aria-label="Buscar música"></button>
+      <button class="ico" id="cloud" data-action="cloud" data-icon="cloud" title="Sincronización" aria-label="Sincronización"></button>
+      <button class="btn import" data-action="import" aria-label="Importar música"><i data-icon="upload"></i><span>Importar</span></button>
+      <a id="enter-chatgpt" class="account-entry" target="_top" hidden>Iniciar sesión <span>con ChatGPT</span></a>
+      <button class="avatar" data-action="settings" aria-label="Ajustes de perfil" title="Ajustes de perfil">MP</button>
+    </header>
+    <main id="content"></main>
+  </div>
+  <footer id="player" aria-label="Reproductor">
+    <div id="current"></div>
+    <div class="deck" id="transport"></div>
+    <div id="extras">
+      <button class="ico" id="devices" data-action="devices" aria-label="Dispositivos" title="Dispositivos" data-icon="device"></button>
+      <button class="ico" data-action="queue" title="Cola de reproducción" aria-label="Cola de reproducción" data-icon="queue"></button>
+      <div class="volume">
+        <button class="ico" data-action="mute" aria-label="Silenciar" title="Silenciar" data-icon="volume"></button>
+        <input aria-label="Volumen" type="range" id="volume" min="0" max="1" step=".01" value=".76">
+      </div>
+      <button class="ico" data-action="expand" data-icon="expand" title="Ampliar reproductor" aria-label="Ampliar reproductor"></button>
+    </div>
+    <button id="output-name" hidden data-action="devices"></button>
+  </footer>
+  <nav id="mobile-nav" aria-label="Principal"></nav>
+  <div id="drop" hidden><i data-icon="upload"></i>Soltá tus MP3 para importarlos</div>
+  <div id="menu" role="group" hidden></div>
+  <dialog id="dialog"></dialog>
+  <div id="notices" aria-live="polite"><div id="status" hidden></div><div id="toast" hidden></div></div>
+  <input hidden id="files" type="file" multiple accept=".mp3,audio/mpeg,audio/mp3">
+  <input hidden id="zip" type="file" accept=".zip,application/zip">
+  <input hidden id="folder" type="file" multiple webkitdirectory>
+  <audio id="audio" preload="none" playsinline></audio>
+  <noscript>Activá JavaScript para usar Música.</noscript>
+</body>
+</html>
