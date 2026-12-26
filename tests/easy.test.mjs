@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {simpleStart,isSimple,matchesList,resolvePublicLists} from '../public/easy.js'
+import {simpleStart,isSimple,initialHome,matchesList,resolvePublicLists} from '../public/easy.js'
 import {personalMusic} from '../public/personal.js'
 
 const code=crypto.randomUUID(),first=crypto.randomUUID(),second=crypto.randomUUID()
@@ -17,7 +17,11 @@ function mount(options={}){
 }
 
 test('El inicio sencillo respeta los enlaces a las demás herramientas y busca sin tildes',()=>{
-  assert.ok(isSimple({page:'home'}))
+  assert.ok(!isSimple({page:'home'}))
+  assert.ok(!isSimple(initialHome('')))
+  assert.ok(!isSimple(initialHome('?completa=1')))
+  assert.ok(isSimple(initialHome('?simple=1')))
+  assert.ok(!isSimple(initialHome('?simple=0')))
   assert.ok(isSimple({page:'easy-list'}))
   for(const page of ['radio','djia','lists','motor','directory','playlist','stats'])assert.ok(!isSimple({page}))
   assert.ok(!isSimple({page:'home',tab:'full'}))

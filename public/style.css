@@ -699,3 +699,31 @@ dialog .listen-panel .listen-consent{display:flex;gap:11px;align-items:center;fo
 .brand>span{display:flex;align-items:center;gap:8px;line-height:1.05}
 .brand .release{color:#ffab85;font-size:.76rem;font-weight:700;line-height:1.3;letter-spacing:.025em;font-variant-numeric:tabular-nums;padding:2px 6px;border-radius:6px;background:#ff8f5817}
 @media(max-width:1120px){.brand>span{flex-direction:column;align-items:flex-start;gap:1px}.brand .release{padding:0 3px;background:none}}
+
+.home-links{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 17px}
+.home-links .btn{font-size:.96rem;min-height:46px;padding-inline:17px;letter-spacing:-.01em}
+.home-links [data-action=lists]{color:#ffad89;background:#ff804514;border-color:#ff9f713d}
+.home-links [data-action=simple]{padding-inline:10px;background:transparent;border-color:transparent;color:#dddde2}
+.find-tabs{flex-wrap:wrap;gap:8px}
+.find-tabs .btn{min-height:44px;flex-shrink:0}
+.find-tabs .btn:focus-visible{outline-offset:-3px;outline-color:#ff834f}
+.find-shelves{display:grid;gap:13px;margin-top:4px}
+.find-shelves .head-row,.find-shelves .public-grid{margin:0}
+.find-shelves .public-item{text-align:left;min-height:68px}
+.find-shelves .find-icon{width:48px;height:48px;display:grid;place-items:center;flex:none;color:#ffbc9e;background:#482e24;border-radius:9px}
+.find-shelves .meta{min-width:0}
+.find-shelves .meta span{color:#c4c4ca;font-size:.93rem}
+.reset-search{align-self:start}
+@media(max-width:710px){
+  .home-links{margin-bottom:12px;gap:3px}
+  .home-links .btn{padding-inline:12px;gap:6px;font-size:.94rem}
+  .home-links [data-action=simple]{padding-inline:6px}
+  .find-tabs{gap:6px}
+  .find-tabs .btn{flex:1;padding-inline:14px}
+}
+@media(max-width:395px){
+  .home-links .btn{font-size:.9rem;padding-inline:10px}
+  .home-links [data-action=simple]{padding-inline:3px}
+  .home-links [data-action=simple] svg{display:none}
+  .find-tabs .btn{padding-inline:10px}
+}

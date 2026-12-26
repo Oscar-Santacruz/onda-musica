@@ -1,3 +1,4 @@
+import {playlistFilter} from './list-search.js?v=32'
 import {streamWatch} from './stream-watch.js?v=31'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {requestPlayback,bindTimeline,listenKeys} from './audio-system.js?v=18'
@@ -24,7 +25,24 @@ url.searchParams.set(key,new URL(location.href).searchParams.get(key))
 const cover=$('.cover'),title=$('#title'),artist=$('#artist')
 if(playlist)nearbyCovers(document)
 const initial=rows.map((_,i)=>i)
-let order=initial.slice(),index=0,repeat=false,shuffle=false
+let selection=initial,queue=initial,order=initial.slice(),index=0,repeat=false,shuffle=false
+function setOrder(current,ids=selection){
+  queue=ids
+  order=queue.slice()
+  if(!shuffle)return
+  const pos=order.indexOf(current)
+  if(pos>=0)order.splice(pos,1)
+  for(let i=order.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1))
+    const tmp=order[i];order[i]=order[j];order[j]=tmp
+  }
+  if(pos>=0)order.unshift(current)
+}
+function choose(i){
+  if(selection!==queue)setOrder(i)
+  if(i===index&&!audio.ended)toggle()
+  else select(i)
+}
 const shareCounts=$('#share-counts')
 if(shareCounts){
   shareCounts.checked=enabled()
@@ -47,6 +65,7 @@ function state(){
   puppy()
   const on=!audio.paused&&!audio.ended
   play.classList.toggle('playing',on)
+  play.disabled=playlist&&!on&&!selection.length
   play.setAttribute('aria-label',on?'Pausar':'Reproducir')
   if(playlist)rows[index].classList.toggle('playing',on)
   if('mediaSession' in navigator)try{navigator.mediaSession.playbackState=on?'playing':'paused'}catch{}
@@ -129,6 +148,11 @@ async function start(retrying=false){
 }
 function toggle(){
   if(!audio.paused&&!audio.ended){reset();audio.pause();hint.textContent='';return}
+  if(playlist&&selection!==queue){
+    if(!selection.length)return
+    setOrder(index)
+    if(!order.includes(index)){select(order[0]);return}
+  }
   if(playlist&&audio.ended&&index===order.at(-1)){select(order[0]);return}
   start()
 }
@@ -189,7 +213,20 @@ function step(delta,automatic=false){
   select(order[(pos+order.length)%order.length])
 }
 if(playlist){
-  rows.forEach((row,i)=>row.onclick=()=>i===index&&!audio.ended?toggle():select(i))
+  const find=$('#listen-find')
+  if(find){
+    const filter=playlistFilter()
+    const songs=rows.map((row,id)=>({id,title:row.querySelector('b').textContent,artist:row.querySelector('.labels span').textContent}))
+    filter.open('shared',songs)
+    find.innerHTML=filter.markup()
+    filter.bind(find,shown=>{
+      selection=filter.active?shown.map(t=>t.id):initial
+      const ids=new Set(selection)
+      rows.forEach((row,i)=>{row.parentElement.hidden=!ids.has(i)})
+      play.disabled=!selection.length&&audio.paused
+    })
+  }
+  rows.forEach((row,i)=>row.onclick=()=>choose(i))
   $('#prev').onclick=()=>step(-1)
   $('#next').onclick=()=>step(1)
   audio.addEventListener('ended',()=>{
@@ -204,14 +241,7 @@ if(playlist){
   $('#shuffle').onclick=e=>{
     shuffle=!shuffle
     e.currentTarget.setAttribute('aria-pressed',String(shuffle))
-    order=initial.slice()
-    if(!shuffle)return
-    order.splice(index,1)
-    for(let i=order.length-1;i>0;i--){
-      const j=Math.floor(Math.random()*(i+1))
-      const tmp=order[i];order[i]=order[j];order[j]=tmp
-    }
-    order.unshift(index)
+    setOrder(index,selection.includes(index)?selection:queue)
   }
   if(rows.length===1)for(const id of ['#prev','#next','#shuffle'])$(id).disabled=true
   listenKeys({nexttrack:()=>step(1),previoustrack:()=>step(-1)})

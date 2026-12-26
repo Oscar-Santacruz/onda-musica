@@ -1,7 +1,8 @@
 import {acousticPanel} from './acoustic-panel.js?v=28'
 import {acousticSamples} from './acoustic-samples.js?v=26'
 import {personalMusic} from './personal.js?v=31'
-import {simpleStart,isSimple} from './easy.js?v=31'
+import {simpleStart,isSimple,initialHome,resolvePublicLists} from './easy.js?v=32'
+import {playlistFilter} from './list-search.js?v=32'
 import {createStats} from './stats.js?v=25'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {loadDirectory,readPublicTracks,rate,needsCatalog} from './directory.js?v=30'
@@ -22,7 +23,7 @@ import {reviewCorrections} from './corrections.js?v=11'
 import {reviewContribution} from './contribute-all.js?v=16'
 import {preflight,MetadataError} from './metadata.js?v=10'
 import {importFolder} from './batch.js?v=25'
-import {clean,filterSongs,searchMusic,matchesLink} from './search.js?v=9'
+import {clean,filterSongs,searchMusic,searchLists,matchesLink} from './search.js?v=32'
 import {samples as originalSamples} from './samples.js'
 const samples=originalSamples.map(t=>({...t,acoustic:acousticSamples[t.id]}))
 import {Player} from './player.js?v=31'
@@ -57,7 +58,7 @@ const publisher=document.body.dataset.catalog==='publisher'
 let directory=[],catalogError=false,catalogBusy=false,catalogReadAt=0,publicIds=[]
 // The entry page can play the listed tracks directly. Deep links and all
 // advanced tools continue to use the full, classified catalogue.
-let compactDirectory=!location.search
+let compactDirectory=!location.search||isSimple(initialHome(location.search))
 const guest=document.body.dataset.session==='guest'
 const accountName=document.body.dataset.accountName||''
 const cloud=new Cloud(prefs,syncIndicator)
@@ -83,7 +84,8 @@ function save(){
   try{localStorage.setItem(scoped('onda-library'),JSON.stringify(prefs))}
   catch{toast('Este navegador no permite guardar tus preferencias.')}
 }
-let toastTimer, slide=0, view={page:'home'}, searchReturn=null, modal='', pending, busy=false
+const listFinder=playlistFilter()
+let toastTimer, slide=0, view=initialHome(location.search), searchReturn=null, modal='', pending, busy=false
 let userTracks=[], avail=[], byId=new Map(), scopes={}, groups=[], heroes=[], dataReady=false
 const sharedCache=new Map()
 const get=id=>byId.get(id)||sharedCache.get(id)
@@ -187,7 +189,7 @@ function heart(id){
 }
 function nav(){
   const tabs=[['home','Inicio','home'],['library','Mi biblioteca','library'],['favorites','Favoritos','heart'],['community','Comunidad','community'],['recent','Recientes','history'],['stats','Estadísticas','stats'],['motor','Motor de sonido','wave']]
-  const current=view.page==='directory'?'library':view.page==='suggestion'?'lists':view.page==='requests'?'community':['group','hero'].includes(view.page)?'library':view.page==='playlist'?'lists':view.page
+  const current=view.page==='directory'?'library':view.page==='suggestion'?'lists':view.page==='requests'?'community':['group','hero'].includes(view.page)?'library':['playlist','public-list'].includes(view.page)?'lists':view.page
   function entry([id,name,g],mobile){
     const active=id===current
     return `<button class="nav-item ${mobile?'':'nav'} ${active?'active':''}" ${cmd(id)} ${active?'aria-current="page"':''}>${icon(g,mobile?21:22,active&&['home','favorites'].includes(id))}${mobile&&id==='library'?'Biblioteca':name}</button>`
@@ -204,15 +206,16 @@ function go(page,key='',tab='',replace=false){
   if(page!=='search')endSearch()
   if(page==='home'){
     slide=0
-    if(tab==='full')personal.refresh()
+    if(tab!=='simple')personal.refresh()
     else {personal.browse();if(!compactDirectory)refreshDirectoryIfStale()}
   }
   if(page==='taste')personal.refresh(true)
   if(page==='motor')motor.select(key)
   if(page==='lists')personal.browse(false,true)
+  if(page==='playlist'||page==='public-list')listFinder.open('',[])
   if(page==='radio'||page==='djia')personal.refresh()
   if(page==='directory')refreshDirectoryIfStale()
-  const target=page==='home'&&tab==='full'?'/?completa=1':page==='easy-list'?'/?lista='+encodeURIComponent(key):
+  const target=page==='home'&&tab==='simple'?'/?simple=1':page==='easy-list'||page==='public-list'?'/?lista='+encodeURIComponent(key):
     page==='stats'?'/?estadisticas=1'+analytics.audienceQuery+(key?'&tema='+encodeURIComponent(key):''):['playlist','track','suggestion','shared'].includes(page)?musicLink(location.origin,page,key):
     page==='party'&&key?'/?jam='+encodeURIComponent(key):page==='radio'&&key?'/?radio='+encodeURIComponent(key):
     page==='library'&&tab==='category'?'/?generos=1':({motor:'/?motor=1',taste:'/?gustos=1',directory:'/?catalogo=1',party:'/?fiesta=1',djia:'/?djia=1',radio:'/?radio=1',requests:'/?pedidos=1',lists:'/?listas=1',community:'/?comunidad=1'}[page]||'/')
@@ -235,7 +238,7 @@ function clearSearch(){
 }
 function searchUI(){
   if(isSimple(view)){
-    const input=$('#eh-search')
+    const input=$('#eh-search')||$('#lf-query')
     if(input){input.focus();return}
     go('home','','full')
   }
@@ -245,12 +248,35 @@ function searchUI(){
   query.focus()
 }
 function librarySearch(q){
-  return searchMusic(avail,q,get,{
-    savedVideo:linked.items.some(item=>isVideo(item.id)&&matchesLink(item.name,q)),
-    pending:!libraryLoaded||catalogBusy,
+  const shelves=personal.publicLists()
+  const matches=searchLists(lists(),shelves.pages,q)
+  const result=searchMusic(avail,q,get,{
+    savedVideo:linked.items.some(item=>matchesLink(item.name,q)),savedList:matches.length>0,
+    pending:!libraryLoaded||catalogBusy||shelves.browsing||shelves.next!==null&&!shelves.problem,
     offline:navigator.onLine===false,
-    unavailable:catalogError||!guest&&(!cloud.version||!cloud.active)
+    unavailable:catalogError||shelves.problem||!guest&&(!cloud.version||!cloud.active)
   })
+  return {...result,lists:matches}
+}
+function searchMoreLists(){
+  const state=personal.publicLists()
+  if(view.page==='search'&&!state.browsing&&!state.problem&&state.next!==null)personal.browse(true)
+}
+function searchTabs(tab){
+  const options=[['','Todo'],['song','Canciones'],['artist','Artistas'],['album','Álbumes'],['lists','Playlists'],['category','Géneros']]
+  return `<div class="tabs find-tabs" role="group" aria-label="Filtrar resultados">${options.map(([id,name])=>
+    `<button class="btn ${id===tab?'active':''}" ${cmd('search-tab',id)} aria-pressed="${id===tab}">${name}</button>`).join('')}</div>`
+}
+function searchShelves(items,showAll){
+  if(!items.length)return ''
+  const shown=showAll?items:items.slice(0,4)
+  return `<section class="find-shelves" aria-label="Playlists encontradas"><div class="head-row"><h2>Playlists</h2>
+    ${shown.length<items.length?`<button class="text-btn" ${cmd('search-tab','lists')}>Ver todas (${items.length})</button>`:''}</div>
+    <div class="public-grid">${shown.map(l=>{
+      const content=`<span class="find-icon">${icon('list',23)}</span><span class="meta"><b>${esc(l.name)}</b><span>${l.code?'Pública':'Mi playlist'} · ${count(l.count)}</span></span>${icon('right',17)}`
+      return l.code?`<a class="public-item" href="/?lista=${encodeURIComponent(l.code)}" data-public-list="${esc(l.code)}">${content}</a>`:
+        `<button class="public-item" ${cmd('playlist',l.id)}>${content}</button>`
+    }).join('')}</div></section>`
 }
 function searchOption(result,term){
   return `<p role="status">${esc(result.message)}</p>`+(result.url?`
@@ -268,12 +294,13 @@ function submitSearch(){
   // synchronously with the keyboard action, only for a confirmed miss.
   if(view.page!=='search'||view.key!==term)query.dispatchEvent(new Event('input'))
   const link=$('.music-search-link')
-  if(result.automatic&&link?.href===result.url)link.click()
+  if(!view.tab&&result.automatic&&link?.href===result.url)link.click()
   if(libraryLoaded)query.blur()
 }
 query.addEventListener('input',()=>{
   if(!searchReturn)searchReturn=view
-  view=query.value.trim()?{page:'search',key:query.value}:searchReturn
+  view=query.value.trim()?{page:'search',key:query.value,tab:view.page==='search'?view.tab:''}:searchReturn
+  searchMoreLists()
   $('#clear-search').hidden=false
   $('kbd').hidden=true
   render();window.scrollTo(0,0)
@@ -285,7 +312,7 @@ query.addEventListener('blur',()=>{
 addEventListener('popstate',e=>{
   if(dialog.open)dialog.close()
   endSearch()
-  view=e.state?.onda||{page:'home'}
+  view=e.state?.onda||initialHome(location.search)
   render()
 })
 function buildHeroes(){
@@ -665,7 +692,7 @@ function home(){
 function getGroups(ids,tab){
   const grouped=new Map()
   for(const id of ids){
-    const t=get(id),label=t[tab],key=clean(label)+(tab==='album'?'_'+clean(t.artist):'')
+    const t=get(id),label=t[tab]||'Sin información',key=clean(label)+(tab==='album'?'_'+clean(t.artist):'')
     if(!grouped.has(key))grouped.set(key,{name:label,ids:[],subtitle:tab==='album'?t.artist:''})
     grouped.get(key).ids.push(id)
   }
@@ -673,10 +700,11 @@ function getGroups(ids,tab){
 }
 function tiles(items,tab){
   groups=items
-  return `<div class="grid">${items.map((l,i)=>{
+  const shown=view.page==='search'?items.slice(0,rowLimit):items
+  return `<div class="grid">${shown.map((l,i)=>{
     const ids=visible(l.ids)
     return `<button class="playtile ${tab==='artist'?'round':''}" ${tab==='lists'?cmd('playlist',l.id):cmd('group',i)}>${art(get(ids[0])||l)}<b>${esc(l.name)}</b><small class="clip">${esc(l.subtitle||count(ids.length))}</small></button>`
-  }).join('')}</div>`
+  }).join('')}</div>${shown.length<items.length?btn('more-rows','Mostrar más','','','show-more'):''}`
 }
 function collection(){
   const {page,key,tab}=view
@@ -747,6 +775,20 @@ function collection(){
         +ib('copy-suggestion','Copiar enlace privado de selección','link',key,'circle')
       break
     }
+    case 'public-list':{
+      const entry=personal.publicLists().pages.find(l=>l.code===key)
+      const [resolved]=resolvePublicLists(entry?[entry]:[],byId.values(),samples)
+      if(!resolved?.ready){
+        if(catalogBusy||!libraryLoaded)return '<p class="feed-notice" role="status">Cargando la playlist…</p>'
+        return `<div class="page-head"><h1>Playlist pública</h1><a class="text-btn" href="/?lista=${encodeURIComponent(key)}">Abrir enlace de la playlist</a></div>`
+      }
+      ids=resolved.songs.map(t=>t.id)
+      if(ids.some(id=>/^o[0-8]$/.test(id)))revealSamples()
+      title=resolved.name
+      subtitle='Playlist pública'
+      extra=btn('lists','Ver playlists','list')
+      break
+    }
     case 'playlist':
       list=findList(key)
       if(!list)return missingRoute('playlist',key)
@@ -770,12 +812,33 @@ function collection(){
     }
     case 'search':{
       const result=librarySearch(key)
+      const type=tab||'',specific=type==='artist'||type==='album'||type==='category'
+      const head=`<div class="page-head search-head"><h1>Resultados</h1>${searchTabs(type)}`
+      const none=`<p class="search-empty" role="status">No hay coincidencias en este filtro.</p>${btn('search-tab','Ver todo','','','reset-search')}`
+      if(specific){
+        const found=filterSongs(result.matches,key,get,type)
+        const items=getGroups(found,type)
+        return head+(items.length?`<p role="status">${items.length} ${items.length===1?'resultado':'resultados'}</p></div>`+tiles(items,type):none+'</div>')
+      }
+      const shelves=!type||type==='lists'?searchShelves(result.lists,type==='lists'):''
+      const links=!type||type==='lists'?linkedSection('search',key):''
+      if(type==='lists')return head+(shelves+links||(personal.publicLists().browsing?'<p role="status">Buscando playlists…</p>':none))+'</div>'
       title='Resultados'
       ids=result.matches
-      section=(result.message?searchOption(result,key):'')+linkedSection('search',key)
-      if(!ids.length)return `<div class="page-head"><h1>Resultados</h1>${section}</div>`
+      section=searchTabs(type)+shelves+links
+      if(!ids.length)return head+(type?none:shelves+links||(result.message?searchOption(result,key):none))+'</div>'
       break
     }
+  }
+  const filterable=ids.length&&['playlist','public-list','suggestion','directory'].includes(page)
+  if(filterable){
+    const filtered=listFinder.open(page+'-'+(key||''),ids.map(get))
+    const table=filtered.map(t=>t.id)
+    const actions=btn('play-set','Reproducir','play','table','primary play-set')+ib('shuffle-set','Reproducción aleatoria','shuffle','table','circle')+
+      (ids.length>1?btn('mixer','Mezclar','wave','table'):'')
+    return `<div class="page-head">${subtitle?`<div class="eyebrow">${esc(subtitle)}</div>`:''}<h1>${esc(title)}</h1>
+      <p>${stat(ids)}</p>${section}<div class="actions">${actions}${extra}</div>${listFinder.markup()}</div>
+      <div id="filtered-tracks">${rows(table)}</div>`
   }
   return `<div class="page-head">${subtitle?`<div class="eyebrow">${esc(subtitle)}</div>`:''}<h1>${esc(title)}</h1>
     ${ids.length?`<p>${stat(ids)}</p>`:''}
@@ -791,6 +854,22 @@ function adjustRail(){
   $('[data-action=rail][data-id="-1"]').disabled=rail.scrollLeft<=2
   $('[data-action=rail][data-id="1"]').disabled=rail.scrollLeft>=max-2
 }
+function bindListFilter(){
+  const results=$('#filtered-tracks')
+  if(!results)return
+  const controls=()=>{
+    for(const el of all('.page-head [data-id="table"]')){
+      el.disabled=!scopes.table.length||el.dataset.action==='mixer'&&scopes.table.length<2
+    }
+  }
+  controls()
+  listFinder.bind(content,songs=>{
+    rowLimit=120
+    results.innerHTML=rows(songs.map(t=>t.id))
+    controls()
+    syncControls()
+  })
+}
 function render(keep=false){
   if(!keep)rowLimit=120
   const scroll=keep?$('.rail')?.scrollLeft:0
@@ -801,19 +880,31 @@ function render(keep=false){
     refreshTracks()
   }
   const focusInfo=keep&&simple?easy.focusInfo():null
+  const active=keep&&!simple&&document.activeElement?.closest('.list-find')?document.activeElement:null
+  const cursor=active?.selectionStart
   document.body.classList.toggle('easy-mode',simple)
-  if(!simple){easy.unmount();nav();buildHeroes()}
+  if(!simple){
+    easy.unmount()
+    if(keep||view.page!=='search'||!content.querySelector('.find-tabs'))nav()
+    if(view.page!=='search')buildHeroes()
+  }
   scopes={}
   refreshLogin()
   if(view.page!=='party')party.unmount()
   content.innerHTML=simple?easy.view({page:view.page,key:view.key,state:personal.publicLists(),scopes,
     tracks:byId.values(),samples,ready:dataReady,loading:catalogBusy||!libraryLoaded}):
-    view.page==='home'?btn('home','Volver a las listas públicas','left','','eh-return')+home():collection()
+    view.page==='home'?`<div class="home-links">${btn('lists','Playlists públicas','list')}${btn('simple','Vista simple','user')}</div>`+home():collection()
   if(simple)easy.bind(focusInfo)
   else if(view.page==='motor')motor.bind()
   else if(view.page==='stats')analytics.mount($('#stats'),view.key)
   else if(view.page==='party')party.mount($('#studio'),view.key||'')
   else if(['radio','djia'].includes(view.page))dj.mount($('#studio'),view.page,view.key||'')
+  if(!simple)bindListFilter()
+  if(active){
+    const el=document.getElementById(active.id)
+    el?.focus({preventScroll:true})
+    if(el&&cursor!=null)el.setSelectionRange(cursor,cursor)
+  }
   const rail=$('.rail')
   if(rail){
     if(scroll)rail.scrollLeft=scroll
@@ -871,12 +962,15 @@ function isContext(name){
   const matches=ids=>!!ids.length&&ids.length===base.length&&ids.every((id,i)=>id===base[i])
   return matches(scopes[name]||[])||!!prefs.dislikes.length&&matches(selection(name))
 }
-function openPlaylist(id){
-  go('playlist',id)
+function openPlaylist(id,page='playlist'){
+  go(page,id)
   if(scopes.table?.length&&!(player.playing&&isContext('table')))playSelection('table',false)
 }
 function mainToggle(){
-  if(view.page==='playlist'&&!player.playing&&scopes.table?.length&&!isContext('table'))return playSelection('table',false)
+  if(!player.playing&&['playlist','public-list','directory','suggestion','search'].includes(view.page)){
+    if(scopes.table?.length&&!isContext('table'))return playSelection('table',false)
+    if(scopes.table?.length===0)return toast('No hay canciones con esos filtros.')
+  }
   return player.toggle()
 }
 function playSelection(name,shuffle){
@@ -1748,6 +1842,16 @@ function act(b){
     case 'playlist':openPlaylist(id);break
     case 'group':go('group',groups[id].ids[0],view.tab);break
     case 'album':case 'artist':go('group',id,a);break
+    case 'simple':go('home','','simple');break
+    case 'search-tab':{
+      if(view.page!=='search')break
+      view={...view,tab:id}
+      render()
+      const tab=all('[data-action="search-tab"]').find(el=>el.dataset.id===id)
+      tab?.focus({preventScroll:true})
+      tab?.scrollIntoView({block:'nearest',inline:'nearest'})
+      break
+    }
     case 'search':searchUI();break
     case 'clear':clearSearch();break
     case 'yt-add':linkDialog();break
@@ -1897,7 +2001,7 @@ document.addEventListener('click',e=>{
   const anchor=e.target.closest('a[data-public-list]')
   if(anchor&&dataReady&&!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&e.button===0){
     e.preventDefault()
-    easy.action('easy-enter',anchor.dataset.publicList,anchor)
+    openPlaylist(anchor.dataset.publicList,'public-list')
     return
   }
   const b=e.target.closest('button[data-action]')
@@ -2042,7 +2146,7 @@ async function init(){
   if(!guest&&localTracks.some(t=>!t.temporary))prepareOffline()
   if(guest)try{localStorage.removeItem('musica-offline-ready')}catch{}
   const launch=new URL(location.href)
-  if(launch.searchParams.get('completa')==='1'){go('home','','full',true);return}
+  if(quick&&!isSimple(view))personal.refresh()
   if(launch.searchParams.get('mini')==='1'){mini.preview();return}
   if(launch.searchParams.get('motor')==='1'){go('motor','','',true);return}
   if(launch.searchParams.get('gustos')==='1'){go('taste','','',true);return}
@@ -2464,7 +2568,8 @@ const personal=personalMusic({request,guest,prefs,enabled,tracks:()=>byId,esc,ar
   redraw:page=>{
     if(!dataReady)return
     if(isSimple(view)){if(page==='lists')render(true);return}
-    if(view.page===page||view.page==='home'||view.page==='taste')render(true)
+    if(view.page==='search'&&page==='lists'){searchMoreLists();render(true);return}
+    if(view.page===page||view.page==='home'||view.page==='taste'||view.page==='public-list'&&page==='lists')render(true)
   }
 })
 const easy=simpleStart({esc,cmd,art,guest,login:document.body.dataset.login,version:document.body.dataset.release,
