@@ -14,7 +14,7 @@ async function boot(){
   const check=()=>{if(!valid())location.replace('/')}
   for(const event of ['storage','pageshow','focus'])addEventListener(event,check)
   const [library,{Player},{playbackFocus},{openPortable},{scoped}]=await Promise.all([
-    import('./library.js?v=25'),import('./player.js?v=25'),import('./playback-focus.js?v=14'),
+    import('./library.js?v=25'),import('./player.js?v=31'),import('./playback-focus.js?v=14'),
     import('./portable.js?v=18'),import('./account.js?v=11')])
   if(!await library.openLibrary())throw Error()
   const tracks=(await library.getTracks()).filter(t=>!t.temporary&&/^m\d+-[a-f0-9]+$/.test(t.id))

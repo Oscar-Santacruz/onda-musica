@@ -1,7 +1,7 @@
 import {acousticPanel} from './acoustic-panel.js?v=28'
 import {acousticSamples} from './acoustic-samples.js?v=26'
-import {personalMusic} from './personal.js?v=30'
-import {simpleStart,isSimple} from './easy.js?v=30'
+import {personalMusic} from './personal.js?v=31'
+import {simpleStart,isSimple} from './easy.js?v=31'
 import {createStats} from './stats.js?v=25'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {loadDirectory,readPublicTracks,rate,needsCatalog} from './directory.js?v=30'
@@ -25,7 +25,7 @@ import {importFolder} from './batch.js?v=25'
 import {clean,filterSongs,searchMusic,matchesLink} from './search.js?v=9'
 import {samples as originalSamples} from './samples.js'
 const samples=originalSamples.map(t=>({...t,acoustic:acousticSamples[t.id]}))
-import {Player} from './player.js?v=25'
+import {Player} from './player.js?v=31'
 import {catalog,suggest,genreOptions} from './discover.js?v=14'
 import {musicLink,readRoute} from './links.js?v=9'
 import {openMixer} from './mixer.js?v=26'
@@ -839,6 +839,7 @@ function syncProgress(){
   if(modal==='portable')travelPlayer?.refresh(true)
   const t=player.elapsed, d=player.duration
   for(const el of all('.seek')){
+    if(el.matches(':active'))continue
     el.value=d?Math.round(t/d*1000):0
     el.style.setProperty('--pc',(Number(el.value)/10)+'%')
     el.previousElementSibling.textContent=clock(t)
@@ -866,15 +867,24 @@ function selection(name){
   return (scopes[name]||[]).filter(id=>!hidden.has(id))
 }
 function isContext(name){
-  const matches=ids=>!!ids.length&&ids.length===player.base.length&&ids.every((id,i)=>id===player.base[i])
+  const base=player.base
+  const matches=ids=>!!ids.length&&ids.length===base.length&&ids.every((id,i)=>id===base[i])
   return matches(scopes[name]||[])||!!prefs.dislikes.length&&matches(selection(name))
+}
+function openPlaylist(id){
+  go('playlist',id)
+  if(scopes.table?.length&&!(player.playing&&isContext('table')))playSelection('table',false)
+}
+function mainToggle(){
+  if(view.page==='playlist'&&!player.playing&&scopes.table?.length&&!isContext('table'))return playSelection('table',false)
+  return player.toggle()
 }
 function playSelection(name,shuffle){
   if(!shuffle&&isContext(name)&&(player.playing||!prefs.dislikes.includes(player.id)))return player.toggle()
   const ids=selection(name)
   if(!ids.length)return toast('Todos estos temas están en No me gusta. Podés elegir uno directamente.')
   if(!player.remote){tasteQueue=name==='taste'?ids:null;tap=null}
-  player.start(ids,null,shuffle)
+  return player.start(ids,null,shuffle)
 }
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let danceTrack='',danceNumber=-1
@@ -907,6 +917,11 @@ function syncControls(){
   if(dataReady&&isSimple(view))easy.sync()
   if(modal==='portable')travelPlayer?.refresh()
   const playing=player.playing
+  const waiting=player.status==='loading'||player.status==='retrying'
+  for(const button of all('.playball[data-action=toggle]')){
+    button.classList.toggle('is-buffering',waiting)
+    button.setAttribute('aria-busy',String(waiting))
+  }
   for(const b of all('.playball[data-action=toggle],.ico[data-action=toggle]'))updateButton(b,playing?'Pausar':'Reproducir',playing?'pause':'play',b.closest('dialog')?29:22)
   for(const b of all('[data-action=shuffle]')){
     b.classList.toggle('on',player.shuffle)
@@ -960,7 +975,7 @@ function signal(type,value){
     if(value!==danceTrack){danceTrack=value;danceNumber++}
     // The receiver records this play. A controller must not duplicate it.
     if(!player.remote){
-      if(dataReady&&['home','taste','radio','djia'].includes(view.page))personal.refresh()
+      if(dataReady&&!isSimple(view)&&['home','taste','radio','djia'].includes(view.page))personal.refresh()
       prefs.recents=[value,...prefs.recents.filter(i=>i!==value)].slice(0,200)
       save()
       if(view.page==='recent')render(true)
@@ -1730,7 +1745,7 @@ function act(b){
     case 'suggestion':go('suggestion',id);break
     case 'save-pick':savePick(id);break
     case 'share-pick':savePick(id,true);break
-    case 'playlist':go('playlist',id);break
+    case 'playlist':openPlaylist(id);break
     case 'group':go('group',groups[id].ids[0],view.tab);break
     case 'album':case 'artist':go('group',id,a);break
     case 'search':searchUI();break
@@ -1788,7 +1803,7 @@ function act(b){
     case 'open-hero':{
       const h=heroes[id]
       if(h.directory)go('directory')
-      else if(h.id)go('playlist',h.id)
+      else if(h.id)openPlaylist(h.id)
       else go('hero',id)
       break
     }
@@ -1799,7 +1814,7 @@ function act(b){
       break
     }
     case 'song':
-      if(id===player.id&&(player.playing||isContext(scope)))player.toggle()
+      if(id===player.id&&isContext(scope))player.toggle()
       else {
         if(!player.remote){
           tap={id,at:Date.now()}
@@ -1809,7 +1824,7 @@ function act(b){
       }
       break
     case 'play-set':case 'shuffle-set':playSelection(id,a==='shuffle-set');break
-    case 'toggle':player.toggle();break
+    case 'toggle':if(b.closest?.('#player'))mainToggle();else player.toggle();break
     case 'prev':player.previous();break
     case 'next':if(!party.skip()&&!dj.skip())player.next();break
     case 'shuffle':player.toggleShuffle();break
@@ -1879,6 +1894,12 @@ function act(b){
 }
 document.addEventListener('click',e=>{
   if(e.target.closest('a')?.getAttribute('href')===document.body.dataset.logout){try{localStorage.removeItem('musica-offline-ready')}catch{}}
+  const anchor=e.target.closest('a[data-public-list]')
+  if(anchor&&dataReady&&!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&e.button===0){
+    e.preventDefault()
+    easy.action('easy-enter',anchor.dataset.publicList,anchor)
+    return
+  }
   const b=e.target.closest('button[data-action]')
   const wasOpen=!menu.hidden
   menu.hidden=true
@@ -1912,7 +1933,11 @@ document.addEventListener('keydown',e=>{
   if(e.target.closest('.mini24')||e.target.matches('input,select,textarea,a')||e.metaKey||e.ctrlKey||e.altKey||(dialog.open&&!['full','queue'].includes(modal)))return
   if(e.key===' '&&!e.repeat){
     if(e.target.matches('button:focus-visible'))return
-    e.preventDefault();player.toggle()
+    e.preventDefault()
+    const central=!dialog.open&&document.querySelector('#eh-dock:not([hidden]) #eh-toggle')
+    if(central)central.click()
+    else if(dialog.open)player.toggle()
+    else mainToggle()
   }else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
     e.preventDefault()
     if(e.shiftKey)e.key==='ArrowLeft'?player.previous():(!party.skip()&&!dj.skip()&&player.next())
@@ -2445,11 +2470,12 @@ const personal=personalMusic({request,guest,prefs,enabled,tracks:()=>byId,esc,ar
 const easy=simpleStart({esc,cmd,art,guest,login:document.body.dataset.login,version:document.body.dataset.release,
   storage:deviceStore,output:()=>player,context:isContext,open:go,rerender:()=>render(true),reveal:revealSamples,
   refresh:()=>{personal.browse(false,true);if(!compactDirectory)loadPublic();refreshAccount(true)},
+  progress:syncProgress,allowed:id=>!prefs.dislikes.includes(id),
   play:(scope,id)=>{
     if(!id)return playSelection(scope,false)
     if(id===player.id&&isContext(scope))return player.toggle()
     if(!player.remote){tap={id,at:Date.now()};tasteQueue=null}
-    player.start(scopes[scope],id,false)
+    return player.start(scopes[scope],id,false)
   }
 })
 addEventListener('musica-privacy',()=>personal.refresh(true))

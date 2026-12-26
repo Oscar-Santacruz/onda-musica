@@ -1,6 +1,8 @@
 # Música
 
-Reproductor web de MP3 con playlists públicas, radio personalizada, sesiones Jam con QR, análisis de audio local y control entre dispositivos. Esta edición de desarrollo corresponde a Música v30.
+Reproductor web de MP3 con playlists públicas, radio personalizada, sesiones Jam con QR, análisis de audio local y control entre dispositivos. Esta edición de desarrollo corresponde a Música v31.
+
+En el inicio, tocá la portada o el nombre para abrir y escuchar una lista. Con **Ver canciones** podés revisar la lista sin cambiar lo que suena. La barra inferior controla el equipo activo. Si el navegador pide un gesto, tocá **Reproducir**. Si el audio queda sin datos, el reproductor intenta retomar la canción una vez desde su última posición.
 
 ## Trabajar con Claude Code y Codex
 

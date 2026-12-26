@@ -1,8 +1,8 @@
 // Cache only the offline mini-player. Never cache application HTML, authentication,
 // API responses, catalogue audio, access links or a specific account's metadata.
-const version='musica-saved-v25'
-const files=['/offline.html','/offline.js?v=25','/portable.css?v=18','/portable.js?v=18',
-  '/audio-system.js?v=18','/player.js?v=25','/icons.js?v=18','/account.js?v=11','/directory.js?v=17',
+const version='musica-saved-v31'
+const files=['/offline.html','/offline.js?v=31','/portable.css?v=18','/portable.js?v=18',
+  '/audio-system.js?v=18','/player.js?v=31','/stream-watch.js?v=31','/icons.js?v=18','/account.js?v=11','/directory.js?v=17',
   '/library.js?v=25','/metadata.js?v=10','/playback-focus.js?v=14','/img/onda.png','/icon.svg']
 const paths=new Set(files)
 self.addEventListener('install',event=>event.waitUntil((async()=>{

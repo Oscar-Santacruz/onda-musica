@@ -1,3 +1,4 @@
+import {streamWatch} from './stream-watch.js?v=31'
 import {bindTimeline,requestPlayback,listenKeys} from './audio-system.js?v=18'
 import {nextAllowed} from './directory.js?v=17'
 import {followAudio} from './playback-focus.js?v=14'
@@ -35,6 +36,20 @@ export class Player{
     this.objectURL=null
     this.loaded=''
     const a=element
+    this.status=''
+    this.stream=streamWatch(a,{
+      canRetry:()=>this.wanted&&!this.focus?.superseded&&!!(this.track?.url||this.track?.cloud),
+      retry:()=>{
+        if(a.readyState&&a.currentTime>0&&!a.ended)this.elapsed=a.currentTime
+        this.loaded=''
+        this.play(true)
+      },
+      failed:()=>this.fail('No se pudo cargar el audio. Reintentá o pasá a la siguiente canción.'),
+      state:value=>{
+        this.status=value
+        notify('controls')
+      }
+    })
     bindTimeline(a)
     a.addEventListener('timeupdate',()=>{
       if(this.loaded!==this.id||a.readyState===0)return
@@ -48,7 +63,8 @@ export class Player{
       notify('progress')
     })
     a.addEventListener('playing',()=>{
-      if(a.paused||a.ended)return
+      if(a.paused||a.ended||this.loaded!==this.id)return
+      this.status=''
       this.wanted=true
       this.finished=''
       this.sessionState('playing')
@@ -56,7 +72,9 @@ export class Player{
       this.save()
     })
     a.addEventListener('pause',()=>{
-      if(a.paused&&!a.ended&&this.loaded===this.id){
+      if(a.paused&&!a.ended&&!a.error&&this.loaded===this.id&&this.status!=='blocked'&&this.status!=='error'){
+        this.stream.stop()
+        this.status=''
         this.wanted=false
         this.sessionState('paused')
         notify('controls')
@@ -69,7 +87,11 @@ export class Player{
       if(this.repeat===2){this.seek(0);this.play()}
       else this.next(true)
     })
-    a.addEventListener('error',()=>{if(this.loaded)this.fail('No se pudo reproducir este audio.')})
+    a.addEventListener('error',()=>{
+      if(!this.loaded||!a.error||!this.wanted)return
+      if(a.error.code===2)this.stream.fail()
+      else this.fail('No se pudo reproducir este audio. Reintentá o elegí otra canción.')
+    })
     addEventListener('pagehide',()=>{if(this.playing)this.save()})
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&this.playing)this.save()})
     const output=()=>this.external?.()||this
@@ -127,6 +149,8 @@ export class Player{
     }
   }
   clearSource(){
+    this.stream.stop()
+    this.status=''
     this.audio.dispatchEvent?.(new Event('musica-change'))
     this.ticket++
     this.wanted=false
@@ -140,31 +164,39 @@ export class Player{
     this.sessionState('none')
   }
   fail(message){
+    this.stream.stop()
+    this.ticket++
+    this.status='error'
     this.focus?.release('audio')
     this.wanted=false
     this.loaded=''
+    this.audio.pause()
     this.notify('controls')
     this.sessionState('none')
     this.notify('error',message)
   }
-  async play(){
+  async play(retrying=false){
     const t=this.track
     if(!t)return this.notify('empty')
     requestPlayback()
     this.focus?.arm('audio')
     const ticket=++this.ticket
     this.wanted=true
-    this.notify('controls')
+    this.stream.begin(retrying===true)
     try{
       if(this.loaded!==t.id){
         let src=t.url
+        const cloud=t.cloud&&/^m\d+-[a-f0-9]+$/.test(t.id)?'/api/tracks/'+t.id+'/audio':''
+        if(!src&&retrying===true)src=cloud
         if(!src){
-          const file=await getAudio(t.id)
+          const file=await getAudio(t.id).catch(()=>null)
           if(this.ticket!==ticket)return
-          if(!file)throw Error('missing')
-          if(this.objectURL)URL.revokeObjectURL(this.objectURL)
-          this.objectURL=URL.createObjectURL(file)
-          src=this.objectURL
+          if(file?.size){
+            if(this.objectURL)URL.revokeObjectURL(this.objectURL)
+            this.objectURL=URL.createObjectURL(file)
+            src=this.objectURL
+          }else if(cloud)src=cloud
+          else throw Error('missing')
         }
         this.loaded=t.id
         this.audio.src=src
@@ -172,16 +204,21 @@ export class Player{
       await this.audio.play()
     }catch(e){
       if(ticket!==this.ticket)return
+      if(e.name==='NetworkError'||this.audio.error?.code===2){this.stream.fail();return}
+      this.stream.stop()
       this.focus?.release('audio')
       if(e.name==='NotAllowedError'){
         this.wanted=false
+        this.status='blocked'
         this.notify('controls')
         this.notify('error','Tocá Reproducir para iniciar el audio.')
       }else if(e.name!=='AbortError')this.fail('No se pudo abrir la canción. Revisá el archivo.')
-      else {this.wanted=false;this.notify('controls')}
+      else {this.wanted=false;this.status='';this.notify('controls')}
     }
   }
   pause(){
+    this.stream.stop()
+    this.status=''
     this.focus?.release('audio')
     if(this.loaded===this.id&&this.audio.readyState&&!this.audio.ended)this.elapsed=this.audio.currentTime||0
     this.ticket++

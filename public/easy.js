@@ -24,8 +24,8 @@ const sizeKey=scoped('musica-letra-grande')
 const menuIcon='<svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/></svg>'
 const playLabel=(playing,own)=>playing&&own?'Pausar':own?'Continuar':'Escuchar'
 
-export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,context,open,rerender,play,reveal,refresh}){
-  let stopCovers
+export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,context,open,rerender,play,reveal,refresh,allowed=()=>true,progress=()=>{}}){
+  let stopCovers,detailList,availableLists=[],limit=60,priorList,sourcePage='',pending,actionNumber=0
   let large=false,query='',interacted=false,selected='',slots={},lastScroll=0
   try{large=storage?.getItem(sizeKey)==='1'}catch{}
   const block=()=>document.getElementById('easy-start')
@@ -54,14 +54,13 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
     const href='/?lista='+encodeURIComponent(l.code)
     const available=l.ready
     return `<li class="eh-card eh-color-${i%8}" data-easy-filter="${h(l.name)}" ${matchesList(l.name,query)?'':'hidden'}>
-      <div class="eh-face">${sleeve(l,i)}<div class="eh-copy">
-        <h2>${h(l.name)}</h2><p>${count(l.count)}</p>
-      </div></div>
-      <div class="eh-pair">
-        ${available?playButton(l):loading?' <span class="eh-wait" role="status">Cargando…</span>':''}
-        ${available?`<button id="eh-open-${l.code}" class="eh-open" ${cmd('easy-list',l.code)} aria-label="Ver canciones de ${h(l.name)}">Ver canciones</button>`:
-        `<a href="${href}" class="eh-open" aria-label="Abrir ${h(l.name)}">${loading?'Ver canciones':'Abrir lista'}</a>`}
-      </div></li>`
+      ${available?`<button class="eh-face" ${cmd('easy-enter',l.code)} aria-label="Abrir y escuchar ${h(l.name)}">`:'<div class="eh-face">'}
+        ${sleeve(l,i)}<span class="eh-copy"><b>${h(l.name)}</b><span>${count(l.count)}</span></span>
+      ${available?'</button>':'</div>'}
+      ${available?playButton(l):loading?'<span class="eh-wait" role="status">Cargando…</span>':''}
+      ${available?`<button id="eh-open-${l.code}" class="eh-open" ${cmd('easy-list',l.code)} aria-label="Ver canciones de ${h(l.name)}">Ver canciones ${icon('right',16)}</button>`:
+        `<a href="${href}" class="eh-open" aria-label="Abrir ${h(l.name)}">Abrir lista</a>`}
+    </li>`
   }
   const retry=()=>`<button class="eh-light" ${cmd('easy-refresh')}>${icon('refresh',21)}Volver a intentar</button>`
   function gallery(lists,state,loading){
@@ -73,7 +72,7 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
       <div class="eh-search" role="search">${icon('search',24)}<input type="search" enterkeyhint="search" id="eh-search" autocomplete="off" aria-label="Buscar una lista por nombre" placeholder="Buscar una lista" value="${h(query)}">
         <button ${cmd('easy-clear')} aria-label="Borrar búsqueda" ${query?'':'hidden'}>${icon('close',24)}</button>
       </div>
-      <p class="eh-guide">Tocá <strong>Escuchar</strong> para empezar.</p>
+      <p class="eh-guide">Tocá una portada para escuchar.</p>
     </div></div>
     ${state.problem?`<div class="eh-message" role="alert">No se pudieron actualizar las listas. ${retry()}</div>`:''}
     ${!lists.length&&!state.problem?(!state.loaded||state.browsing?
@@ -95,25 +94,36 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
       <div class="eh-face">${sleeve(l,i)}<div class="eh-copy"><h1 id="eh-heading" tabindex="-1">${h(l.name)}</h1><p>${count(l.count)}</p></div></div>
       ${l.ready?playButton(l):`<a class="eh-light" href="/?lista=${l.code}">Abrir lista</a>`}
     </section>
-    <ol class="eh-songs" aria-label="Canciones de ${h(l.name)}">${l.songs.map((t,k)=>`<li>
+    <ol class="eh-songs" aria-label="Canciones de ${h(l.name)}">${l.songs.slice(0,limit).map((t,k)=>`<li>
       <button ${cmd('easy-song',t.id)} data-easy-slot="${l.scope}" id="eh-song-${k}" aria-label="Escuchar ${h(t.title)}, ${h(t.artist)}">
       <span class="eh-num">${k+1}</span>${art(t,'',k>=4)}<span class="eh-info"><b>${h(t.title)}</b><span>${h(t.artist)}</span></span>
-      <span class="eh-symbol">${icon('play',21)}</span></button></li>`).join('')}</ol>`
+      <span class="eh-symbol">${icon('play',21)}</span></button></li>`).join('')}</ol>
+    ${limit<l.songs.length?`<div class="eh-more"><button class="eh-light" ${cmd('easy-more')}>Ver más canciones</button></div>`:''}`
   }
   function dock(){
     return `<section id="eh-dock" class="eh-dock" aria-label="Reproductor" hidden>
-      <div class="eh-dock-inner"><div class="eh-current" aria-live="polite" aria-atomic="true"></div>
-      <div class="eh-controls">
-        <button ${cmd('prev')} id="eh-prev" aria-label="Canción anterior">${icon('prev',24)}<span>Anterior</span></button>
-        <button ${cmd('toggle')} id="eh-toggle"></button>
-        <button ${cmd('next')} id="eh-next" aria-label="Canción siguiente">${icon('next',24)}<span>Siguiente</span></button>
-      </div></div></section>`
+      <div class="eh-dock-inner">
+        <div class="eh-current" aria-live="polite" aria-atomic="true"></div>
+        <div class="eh-transport">
+          <div class="eh-controls">
+            <button ${cmd('prev')} id="eh-prev" aria-label="Canción anterior">${icon('prev',24)}<span>Anterior</span></button>
+            <button ${cmd('toggle')} id="eh-toggle"></button>
+            <button ${cmd('next')} id="eh-next" aria-label="Canción siguiente">${icon('next',24)}<span>Siguiente</span></button>
+          </div>
+          <div class="seekline" id="eh-time"><span>0:00</span><input class="seek" type="range" min="0" max="1000" value="0" aria-label="Posición de reproducción"><span>0:00</span></div>
+        </div>
+        <div class="eh-route" ${guest?'hidden':''}><button ${cmd('devices')} class="eh-output" aria-label="Elegir dispositivo">${icon('connect',21)}<span></span></button></div>
+      </div></section>`
   }
   function view({page,key,state,tracks,samples,scopes,loading,ready}){
     const lists=resolvePublicLists(state.pages,tracks,samples)
+    availableLists=lists
     slots=scopes
     for(const l of lists)slots[l.scope]=l.songs.map(t=>t.id)
     const i=lists.findIndex(l=>l.code===key)
+    detailList=page==='easy-list'?lists[i]:null
+    if(priorList!==detailList?.code)limit=60
+    priorList=detailList?.code
     return `<div id="easy-start" class="eh ${large?'eh-large':''}">${bar()}
       ${!ready?'<p class="eh-message" role="status">Cargando música…</p>':
       page==='easy-list'?detail(lists[i],i,loading):gallery(lists,state,loading)}
@@ -122,23 +132,46 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
   function sync(){
     const root=block()
     if(!root)return
-    const p=output(),on=p.playing,t=p.track
+    const p=output(),on=p.playing
     const dock=root.querySelector('#eh-dock')
     if(on)interacted=true
-    dock.hidden=!t||!(interacted||on||p.elapsed>0||p.remote)
+    if(on||p.status)pending=null
+    const list=detailList?.ready?detailList:null,own=list&&context(list.scope)
+    const preview=list&&!p.remote&&!on&&(!own||!(p.elapsed||p.loaded||p.status))?
+      (own&&p.track&&allowed(p.id)?p.track:list.songs.find(t=>allowed(t.id))):null
+    const connecting=!!pending&&!on&&!p.status
+    const t=(connecting&&pending.song)||preview||p.track
+    dock.hidden=!t||!(preview||interacted||on||p.elapsed>0||p.remote||p.status)
     if(!dock.hidden){
       const now=dock.querySelector('.eh-current')
-      const token=JSON.stringify([t.id,t.title,t.artist,p.remote&&p.name])
+      const status=connecting?'Conectando…':p.offline?'Equipo sin conexión':preview?'Primera canción':({
+        loading:'Cargando audio…',retrying:'Reconectando…',blocked:'Tocá Reproducir',error:'No se pudo cargar'
+      })[p.status]||''
+      const token=JSON.stringify([t.id,t.title,t.artist,status,!!preview])
       if(now.dataset.key!==token){
         now.dataset.key=token
-        now.innerHTML=art(t)+`<span class="eh-info"><b>${h(t.title)}</b><span>${h(t.artist)}</span></span>`+
-          (p.remote?`<button ${cmd('devices')} class="eh-output">${icon('connect',18)}${h(p.name||'Dispositivos')}</button>`:'')
+        now.innerHTML=`<button ${preview?cmd('easy-play',list.scope):cmd('expand')} aria-label="${preview?'Escuchar':'Ampliar'} ${h(t.title)}">${art(t)}
+          <span class="eh-info"><b>${h(t.title)}</b><span class="${status?'eh-status':''}">${h(status||t.artist)}</span></span></button>`
       }
-      const toggle=root.querySelector('#eh-toggle'),label=on?'Pausar':'Continuar'
+      const toggle=root.querySelector('#eh-toggle')
+      const label=connecting?'Conectando…':on?'Pausar':!preview&&p.status==='error'?'Reintentar':preview||p.status==='blocked'||!p.elapsed?'Reproducir':'Continuar'
+      toggle.dataset.action=preview?'easy-play':'toggle'
+      toggle.dataset.id=preview?list.scope:''
+      toggle.disabled=!!connecting
+      toggle.setAttribute('aria-label',label+' '+t.title)
       if(toggle.textContent!==label)toggle.innerHTML=icon(on?'pause':'play',23)+'<span>'+label+'</span>'
+      for(const el of dock.querySelectorAll('#eh-prev,#eh-next'))el.disabled=!!(preview||connecting)
+      dock.querySelector('#eh-time').hidden=!!(preview||connecting)
+      const device=dock.querySelector('.eh-output')
+      device.classList.toggle('on',!!p.remote)
+      const target=p.remote?p.name||'Otro equipo':'Este equipo'
+      device.querySelector('span').textContent=target
+      device.setAttribute('aria-label','Dispositivo de reproducción, '+target)
+      progress()
     }
     for(const el of root.querySelectorAll('[data-easy-name]')){
       const match=context(el.dataset.id)&&(interacted||on||p.elapsed>0),paused=match&&!on
+      if(el.closest('.eh-detail'))el.hidden=!dock.hidden&&!!(preview||match||connecting)
       const label=playLabel(on,match)
       if(el.textContent!==label){
         el.innerHTML=icon(match&&!paused?'pause':'play',21)+'<span>'+label+'</span>'
@@ -146,8 +179,9 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
       }
       el.closest('.eh-card,.eh-detail').classList.toggle('eh-active',match&&on)
     }
+    const sameList=detailList&&context(detailList.scope)
     for(const el of root.querySelectorAll('[data-easy-slot]')){
-      const active=el.dataset.id===p.id&&on&&context(el.dataset.easySlot)
+      const active=!!sameList&&el.dataset.id===p.id&&on
       if(el.classList.contains('eh-active')===active)continue
       el.classList.toggle('eh-active',active)
       el.querySelector('.eh-symbol').innerHTML=icon(active?'pause':'play',21)
@@ -185,6 +219,13 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
     }
   }
   function action(a,id,el){
+    if(a==='easy-more'){
+      const next=limit
+      limit+=60
+      rerender()
+      document.getElementById('eh-song-'+next)?.focus({preventScroll:true})
+      return
+    }
     if(a==='easy-size'){
       large=!large
       try{storage?.setItem(sizeKey,large?'1':'0')}catch{}
@@ -199,23 +240,43 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
     if(a==='easy-home'){
       const returning=!!document.getElementById('eh-back')
       if(!returning)query=''
+      if(returning&&sourcePage){sourcePage='';history.back();return}
       open('home')
       if(returning){
         window.scrollTo(0,lastScroll)
         document.getElementById('eh-open-'+selected)?.focus({preventScroll:true})
       }
     }
-    if(a==='easy-list'){
-      selected=id;lastScroll=window.scrollY
+    if(a==='easy-enter'||a==='easy-list'){
+      selected=id
+      sourcePage=el?.dataset.publicList?'lists':''
+      lastScroll=window.scrollY
+      const scope='public-'+id
+      const launch=()=>{
+        if(a==='easy-enter'&&slots[scope]?.length&&!(context(scope)&&output().playing))action('easy-play',scope)
+      }
+      if(!sourcePage)launch()
       open('easy-list',id)
+      if(sourcePage&&detailList?.ready)launch()
       document.getElementById('eh-heading')?.focus({preventScroll:true})
+      return
     }
     if(a==='easy-play'||a==='easy-song'){
       const scope=a==='easy-song'?el.dataset.easySlot:id
       if(!slots[scope]?.length)return
       if(slots[scope].some(isSample))reveal()
       interacted=true
-      play(scope,a==='easy-song'?id:null)
+      const serial=++actionNumber
+      const chosen=a==='easy-song'?id:null
+      const result=play(scope,chosen)
+      pending=null
+      if(typeof result?.then==='function'&&!output().playing){
+        pending={song:availableLists.find(l=>l.scope===scope)?.songs.find(t=>chosen?t.id===chosen:allowed(t.id))}
+        sync()
+        const done=()=>{if(serial===actionNumber){pending=null;sync()}}
+        result.then(done,done)
+      }
+      return result
     }
   }
   return {view,bind,sync,action,focusInfo,unmount:()=>{stopCovers?.();stopCovers=null}}

@@ -1,3 +1,4 @@
+import {streamWatch} from './stream-watch.js?v=31'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {requestPlayback,bindTimeline,listenKeys} from './audio-system.js?v=18'
 import {danceClip} from './puppies.js?v=14'
@@ -7,7 +8,7 @@ const $=s=>document.querySelector(s)
 const audio=$('audio'),play=$('#play'),seek=$('[type=range]'),elapsed=$('#elapsed'),total=$('#total')
 const hint=$('[role=status]'),share=$('#share'),copy=$('#copy'),fallback=$('#fallback')
 const focus=playbackFocus(()=>{
-  audio.pause()
+  reset();audio.pause()
   hint.textContent='Pausado. La música sigue en otra pestaña.'
 })
 followAudio(audio,focus)
@@ -61,19 +62,73 @@ function timeline(){
   total.textContent=clock(n)
   seek.style.setProperty('--pos',100*(+seek.value)/n+'%')
 }
-const failed=()=>{state();hint.textContent=playlist?'No se pudo reproducir. Volvé a abrir el enlace para actualizar la playlist.':'No se pudo reproducir. Revisá la conexión o si el enlace sigue activo.'}
+let ticket=0,intended=false,resume=0,lastPosition=0,reload=false
+function reset(){
+  ticket++
+  intended=false
+  watch.stop()
+  focus.release('audio')
+  play.setAttribute('aria-busy','false')
+}
+function failed(){
+  reload=true
+  reset()
+  audio.pause()
+  state()
+  hint.textContent=playlist?'No se pudo cargar. Tocá Reproducir o elegí otra canción.':'No se pudo cargar. Tocá Reproducir o revisá el enlace.'
+}
+const watch=streamWatch(audio,{
+  canRetry:()=>intended&&!focus.superseded,
+  retry:()=>{
+    resume=audio.currentTime||lastPosition
+    start(true)
+  },
+  failed,
+  state:value=>{
+    hint.textContent=value==='retrying'?'Reconectando…':value?'Cargando audio…':''
+    play.setAttribute('aria-busy',String(!!value))
+  }
+})
 for(const event of ['playing','pause','ended','play'])audio.addEventListener(event,state)
 for(const event of ['durationchange','loadedmetadata','timeupdate','seeked','ended'])audio.addEventListener(event,timeline)
-audio.addEventListener('error',failed)
-async function start(){
-  hint.textContent=''
-  if(audio.error)audio.load()
+audio.addEventListener('timeupdate',()=>{if(audio.readyState&&audio.currentTime>0)lastPosition=audio.currentTime})
+audio.addEventListener('loadedmetadata',()=>{
+  if(resume>0&&Number.isFinite(audio.duration)&&resume<audio.duration-.2)moveTo(resume)
+  resume=0
+})
+audio.addEventListener('pause',()=>{
+  if(audio.paused&&!audio.error&&!audio.ended&&intended){
+    reset()
+    if(hint.textContent==='Cargando audio…'||hint.textContent==='Reconectando…')hint.textContent=''
+  }
+})
+audio.addEventListener('error',()=>{
+  if(!audio.error||!intended)return
+  if(audio.error.code===2)watch.fail()
+  else failed()
+})
+async function start(retrying=false){
+  const token=++ticket
+  if(retrying===true||audio.error||reload){
+    reload=false
+    if(!resume)resume=lastPosition
+    audio.load()
+  }
   requestPlayback()
   focus.arm('audio')
-  try{await audio.play()}catch(e){if(e.name!=='AbortError'){focus.release('audio');failed()}}
+  intended=true
+  watch.begin(retrying===true)
+  try{await audio.play()}catch(e){
+    if(token!==ticket)return
+    if(e.name==='NetworkError'||audio.error?.code===2)watch.fail()
+    else if(e.name==='NotAllowedError'){
+      reset();state();hint.textContent='Tocá Reproducir para iniciar el audio.'
+    }else if(e.name==='AbortError'){reset();state();hint.textContent=''}
+    else failed()
+  }
 }
 function toggle(){
-  if(!audio.paused&&!audio.ended){audio.pause();return}
+  if(!audio.paused&&!audio.ended){reset();audio.pause();hint.textContent='';return}
   if(playlist&&audio.ended&&index===order.at(-1)){select(order[0]);return}
   start()
 }
@@ -104,6 +159,7 @@ function mediaInfo(){
 function select(i){
   const row=rows[i]
   if(!row)return
+  reset();resume=0;lastPosition=0;reload=false
   audio.dispatchEvent(new Event('musica-change'))
   const last=rows[index]
   last.removeAttribute('aria-current')
