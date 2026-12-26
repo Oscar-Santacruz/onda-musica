@@ -1,5 +1,4 @@
 import {test} from 'node:test'
-import {existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {spawn,spawnSync} from 'node:child_process'
 import {readFile, readdir} from 'node:fs/promises'
@@ -32,13 +31,13 @@ for _ in range(2):
     assert mod['main']()==0
     print(sys.stdout.getvalue().splitlines()[-1],file=sys.__stdout__,flush=True)
 `
-const python=process.env.PYTHON||'python3'
+const python=process.env.PYTHON||(process.platform==='win32'?'python':'python3')
 const hasMutagen=spawnSync(python,['-c','import mutagen.mp3']).status===0
 test('La PC procesa 9 MP3, envía un lote, verifica duplicados al repetir y cierra ambos permisos',
-  {skip:!existsSync('public/audio/8.mp3')?'Generá los audios de prueba':hasMutagen?false:'Instalar mutagen para la prueba del importador'},
+  {skip:hasMutagen?false:'Instalar mutagen para la prueba del importador'},
   async t=>{
     const modules=[{type:'ESModule',path:'worker/test-entry.mjs',contents:"import {musicAPI} from './music.mjs'; export default {fetch:musicAPI}"},
-      ...['music','playlist-links','import','devices','jam','community'].map(name=>({type:'ESModule',path:'worker/'+name+'.mjs'}))]
+      ...['music','playlist-links','import','devices','jam','community','corrections','empty-plan'].map(name=>({type:'ESModule',path:'worker/'+name+'.mjs'}))]
     const worker=new Miniflare({modules,compatibilityDate:'2026-05-15',d1Databases:['DB'],r2Buckets:['BUCKET'],cf:false})
     t.after(()=>worker.dispose())
     const db=await worker.getD1Database('DB')
@@ -58,7 +57,7 @@ test('La PC procesa 9 MP3, envía un lote, verifica duplicados al repetir y cier
       if(!known.has(m.key)){
         const digest=createHash('sha256').update(m.key).digest('hex')
         const paired=await worker.dispatchFetch(imports+'/authorize',{method:'POST',headers:account,
-          body:JSON.stringify({digest,allowPrivateUpload:true})})
+          body:JSON.stringify({digest,allowPublicUpload:true})})
         assert.equal(paired.status,200)
         known.add(m.key)
         grants++

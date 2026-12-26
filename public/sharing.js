@@ -1,4 +1,4 @@
-import {request} from './cloud.js?v=13'
+import {request} from './cloud.js?v=25'
 import {inviteQR} from './party.js?v=11'
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -14,7 +14,7 @@ const sample=id=>/^o[0-8]$/.test(id)
 const songs=n=>n+' '+(n===1?'canción':'canciones')
 
 export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openModal,top,cloud,copyPrivate,upload,setLinked,toast,
-  findList,lists=()=>[],syncList,setListLinked}){
+  findList,publisher=false,lists=()=>[],syncList,setListLinked}){
   const line=(t,list=false)=>`<div class="listen-item">${art(list?get(t.ids[0])||t:t)}${meta(list?{title:t.name,artist:'Playlist · '+songs(t.ids.length)}:t)}</div>`
   const button=(key,name,glyph,cls='')=>`<button type="button" data-link="${key}" class="btn ${cls}">${glyph?icon(glyph,17):''}${name}</button>`
   const allTracks=()=>[...cloud.tracks.values()].filter(t=>t.hasLink).map(t=>get(t.id)).filter(Boolean)
@@ -22,7 +22,7 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
   function manage(){
     const rows=(items,list)=>items.map(t=>`<button type="button" data-action="copy-${list?'playlist':'track'}" data-id="${esc(t.id)}">${line(t,list)}${icon('right',19)}</button>`).join('')
     const html=rows(allLists(),true)+rows(allTracks(),false)
-    openModal('links',top('Enlaces activos')+`<p>Quien tenga el enlace puede escuchar la playlist o canción sin iniciar sesión. Elegí un enlace para copiarlo o desactivarlo.</p>
+    openModal('links',top('Enlaces activos')+`<p>El enlace permite 24 horas de escucha como invitado. Después se requiere una cuenta. Elegí un enlace para copiarlo o desactivarlo.</p>
       <div class="listen-list">${html||'<p>No hay enlaces activos.</p>'}</div>`)
   }
   async function open(id,list=false){
@@ -35,9 +35,10 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
     }
     if(!t)return
     if(list)t={...t,ids:[...t.ids]}
+    const inCatalog=!list&&t.catalogCode&&(t.publicCopy||publisher&&t.cloud)&&!t.hasLink
     const path='/api/'+(list?'playlists':'tracks')+'/'+id+'/link'
     const update=on=>list?setListLinked(id,on):setLinked(id,on)
-    const needsUpload=()=>list?t.ids.filter(key=>!sample(key)&&!cloud.tracks.has(key)):[]
+    const needsUpload=()=>list?t.ids.filter(key=>!sample(key)&&!get(key)?.publicCopy&&!cloud.tracks.has(key)):[]
     const personal=()=>button('personal',guest||!list&&!t.cloud?'Copiar enlace para este navegador':'Copiar enlace privado para mi cuenta','','secondary')
     openModal('listen-link',top(list?'Compartir playlist':'Compartir canción')+line(t,list)+'<section class="listen-panel"><p role="status">Comprobando enlace…</p></section>')
     const el=dialog.querySelector('.listen-panel')
@@ -56,12 +57,12 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
       else if(pending.some(key=>!get(key)?.local))body='<p>Faltan archivos en este dispositivo. Abrí la playlist donde guardaste los MP3 o quitá las canciones que faltan.</p>'
       else {
         const rights=list?'Tengo permiso para compartir las canciones de esta playlist.':'Tengo permiso para compartir esta canción.'
-        body=`<p>${list?'Quien reciba el enlace podrá escuchar y guardar los MP3 de esta playlist. El mismo enlace incluirá las canciones que agregues y sincronices después.':'Quien reciba el enlace podrá reproducir y guardar este MP3. No aparecerá en Comunidad ni dará acceso al resto de tu biblioteca.'}</p>
-          ${local?'<p>'+(list?'MP3 que se subirán a tu cuenta antes de compartir · '+pending.length:'Se subirá únicamente esta canción a tu cuenta.')+'</p>':''}
+        body=`<p>${list?'El nombre y las canciones disponibles en el catálogo aparecerán en Playlists públicas. Los cambios se sincronizan en el mismo enlace.':'Quien reciba el enlace podrá reproducir y guardar este MP3. El enlace solo da acceso a esta canción.'}</p>
+          ${local?'<p>'+(list?'Los MP3 pendientes también se publicarán en el catálogo público · '+pending.length:'Al subir esta canción, también se publicará en el catálogo público.')+'</p>':''}
           <label class="checkline listen-consent"><input type="checkbox">${rights}</label>
-          ${button('create',local?'Subir y crear enlace':'Crear y copiar enlace','link','primary')}`
+          ${button('create',local?'Publicar y crear enlace':'Crear y copiar enlace','link','primary')}`
       }
-      el.innerHTML=`<h3>Escuchar sin cuenta</h3>${body}<p role="status"></p>${personal()}`
+      el.innerHTML=`<h3>Compartir con un enlace</h3><p>El acceso de invitado dura 24 horas. Después se pide iniciar sesión.</p>${body}<p role="status"></p>${personal()}`
       const checkbox=$('input[type=checkbox]')
       if(checkbox){
         const b=$('[data-link=create]')
@@ -75,15 +76,15 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
       if(!el.isConnected)return
       const pending=needsUpload()
       const via=list?'la playlist':'el tema'
-      const live=list&&!t.demo?'<p>Los cambios sincronizados se verán al volver a abrir el enlace.</p>':''
+      const live=!list&&t.catalogCode&&publisher&&!inCatalog?'<p>Esta canción también figura en el catálogo público. Desactivar este enlace no la retira del catálogo.</p>':list&&!t.demo?'<p>Los cambios sincronizados se verán al volver a abrir el enlace.</p>':''
       el.innerHTML=`<div class="listen-state">${icon('check',17)} Enlace para compartir</div>
-        <p>Cualquier persona con este enlace puede escuchar ${via} sin iniciar sesión.</p>
+        <p>Quien reciba este enlace puede escuchar ${via}. El acceso como invitado dura 24 horas. Después se pide iniciar sesión.</p>
         <input class="field" aria-label="Enlace para compartir" type="text" readonly value="${esc(url)}">
         <div class="listen-buttons">${button('copy','Copiar enlace','link','primary')}${navigator.share?button('native','Compartir','share'):''}</div>
         <p role="status"></p>
         <details><summary>Mostrar código QR</summary><div class="listen-code">${inviteQR(url).replace('para unirte a la Jam','para escuchar '+via)}</div></details>
-        ${live}${pending.length?'<p>Hay '+songs(pending.length)+' sin sincronizar. Solo se comparten las de tu cuenta.</p>'+button('sync','Subir y compartir pendientes','upload'):''}
-        ${t.demo?'':personal()+button('revoke','Desactivar enlace','close','danger')}
+        ${live}${pending.length?'<p>Hay '+songs(pending.length)+' sin sincronizar. Al subirlas, también se publicarán en el catálogo público.</p>'+button('sync','Publicar y compartir pendientes','upload'):''}
+        ${t.demo||inCatalog?'':personal()+button('revoke','Desactivar enlace','close','danger')}
         <div data-confirm></div>`
       $('input').onclick=e=>e.target.select()
     }
@@ -96,7 +97,7 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
       }
     }
     async function check(){
-      if(t.demo){grant={code:t.id};active();await copy();return}
+      if(t.demo||inCatalog){grant={code:inCatalog?t.catalogCode:t.id};active();await copy();return}
       if(guest||!list&&!t.cloud){inactive();return}
       try{
         grant=await request(path)
@@ -122,7 +123,7 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
       }
       if(k==='revoke'){
         b.hidden=true
-        $('[data-confirm]').innerHTML='<p>El enlace y su QR dejarán de funcionar. Las copias ya guardadas se conservan.'+(list?' Los enlaces individuales siguen activos.':'')+'</p><div class="listen-buttons">'+button('cancel','Cancelar')+button('confirm','Desactivar','','danger')+'</div>'
+        $('[data-confirm]').innerHTML='<p>El enlace y su QR dejarán de funcionar. Las copias ya guardadas se conservan.'+(list?' La playlist se ocultará de la sección pública. Los enlaces individuales siguen activos.':'')+'</p><div class="listen-buttons">'+button('cancel','Cancelar')+button('confirm','Desactivar','','danger')+'</div>'
         $('[data-confirm]').scrollIntoView?.({block:'nearest'});return
       }
       if(k==='cancel'){active();return}
@@ -145,7 +146,7 @@ export function shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openMo
             if(!t?.cloud)throw Error('Primero subí el MP3 a tu cuenta.')
           }
           notice('Creando enlace…')
-          grant=await write(path,'POST',list?{name:t.name,ids:t.ids,confirm:'playlist-anyone-live-v1'}:{revision:t.revision,confirm:'link-anyone-authorized-v1'})
+          grant=await write(path,'POST',list?{name:t.name,ids:t.ids,listed:true,confirm:'playlist-anyone-live-v1'}:{revision:t.revision,confirm:'link-anyone-authorized-v1'})
           update(true)
           if(!el.isConnected){toast('Enlace activo. Abrilo desde Ajustes.');return}
           active();await copy()

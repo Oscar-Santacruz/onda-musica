@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX `music_public_code` ON `music` (`catalog_code`) WHERE "music"."catalog_code" <> '';--> statement-breakpoint
+CREATE INDEX `music_public_recent` ON `music` (`added`,`id`,`catalog_code`) WHERE "music"."catalog_code" <> '';

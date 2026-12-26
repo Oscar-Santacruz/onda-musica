@@ -1,6 +1,7 @@
 // Intent inference is a multinomial naive Bayes classifier trained on Spanish
 // prompts. Personalization is online logistic regression over sparse song features.
 // Neither the model nor the feature extraction requires external services.
+import {similarity} from './acoustic.js?v=26'
 import {clean} from './search.js?v=9'
 const tokens=s=>clean(s||'').replace(/[^\p{L}\d]+/gu,' ').trim().split(/\s+/).filter(x=>x.length>1&&!/^(un|la|los|las|con|para|de|del|el|sin|que|en|mi|me|algo|unos|una|por|quiero|poneme|pone|musica|temas|canciones|horas|minutos)$/.test(x))
 const examples=[
@@ -27,7 +28,7 @@ export function intent(text){
   return {label:best.label,energy:best.energy}
 }
 export function interpret(text,minutes=45){
-  const query=clean(text).replace(/reggaeton/g,'regueton')
+  const query=clean(text).replace(/\b(?:reggaeton|regeton|regeaton|regueton|reggueton)\b/g,'regueton')
   const split=query.split(/\b(?:sin|evita|evitar|excepto|nada de|menos|no pongas)\b/)
   const positive=split.shift()
   const exclude=split.flatMap(x=>x.split(/,| y | ni /)).map(x=>x.replace(/\b\d+\s*(?:horas?|h|min\w*)\b/g,'').replace(/[.,!?]+$/g,'').trim()).filter(x=>x.length>1)
@@ -35,10 +36,33 @@ export function interpret(text,minutes=45){
   if(duration)minutes=Math.min(240,Math.max(1,Math.round(+duration[1].replace(',','.')*(duration[2][0]==='h'?60:1))))
   else if(/\bmedia hora\b/.test(query))minutes=30
   else if(/\buna hora\b/.test(query))minutes=60
-  return {...intent(positive),minutes,exclude,positive,terms:new Set(tokens(positive))}
+  const terms=new Set(tokens(positive))
+  const classics=terms.has('regueton')&&/\b(?:2000s?|200[1-9]|viejitos?|clasicos?|old school)\b/.test(positive)
+  const originals=exclude.some(s=>/\b(?:remix(?:es)?|remezclas?)\b/.test(s))||/\bsolo originales\b/.test(positive)
+  return {...intent(positive),minutes,exclude,positive,terms,classics,originals}
 }
-const normalized=t=>clean([t.title,t.artist,t.category,t.genre,t.album].filter(Boolean).join(' ')).replace(/reggaeton/g,'regueton')
+const normalized=t=>clean([t.title,t.artist,t.category,t.genre,t.album].filter(Boolean).join(' ')).replace(/\b(?:reggaeton|regeton|regeaton|regueton|reggueton)\b/g,'regueton')
+// Recognize the underlying song separately from the date of a DJ edit.
+// These title/artist matches cover untagged classics in the collection.
+// Also allow future uploads with explicit period and genre metadata.
+const classicPairs=[
+  [/\bdon omar\b/,/^(?:bandoleros|conteo|salio el sol|regueton latino|dile|dale don dale|pobre diabla|angelito|ella y yo|virtual diva)\b/],
+  [/\bdaddy yankee\b/,/^(?:lo que paso paso|no me dejes solo|gasolina|rompe|llamado de emergencia|ella me levanto|impacto|tu principe)\b/],
+  [/\bwisin\b.*\byandel\b/,/^(?:rakata|noche de sexo|llame pa verte|sexy movimiento|pam pam|abusadora|ahora es|me estas tentando)\b/],
+  [/\btego calderon\b/,/^(?:pa que retozen|guasa guasa|al natural)\b/],
+  [/\bivy queen\b/,/^(?:quiero bailar|te he querido te he llorado|dile)\b/]
+]
+const canonical=s=>clean(s||'').replace(/[^\p{L}\d]+/gu,' ').trim().replace(/\breggaeton\b/g,'regueton')
+export const isEdit=t=>/\b(?:remix|remezcla|edit|mashup|bootleg|rework|afro house|tech house|version dj)\b/.test(canonical(t.title))
+export function classicMatch(t,spec){
+  const title=canonical(t.title),artist=canonical(t.artist)
+  const s=normalized(t)
+  if(spec.exclude.some(e=>s.includes(e))||spec.originals&&isEdit(t))return false
+  if(classicPairs.some(([a,b])=>a.test(artist)&&b.test(title)))return true
+  return /\b200\d\b/.test([t.year,t.title,t.album].join(' '))&&/\b(?:regueton|perreo|urbano latino)\b/.test(s)
+}
 function energy(t){
+  if(t.acoustic?.[0]===1&&!t.demo)return t.acoustic[2]/100
   const s=normalized(t)
   if(/psytrance|techno|hardstyle|metal|drum and bass|speed/.test(s))return .98
   if(/perreo|baile|funk|merengue|trance|tech house/.test(s))return .87
@@ -64,9 +88,9 @@ export function pool(library){
   const own=library.filter(t=>!t.demo&&t.suggest!==false&&t.title)
   return own.length?own:library.filter(t=>t.demo)
 }
-export function curate(library,{prompt='',seed=null,minutes=45,mode='mix',model={},prefs={},omit=[],target=null,limit=60,random=Math.random}={}){
+export function curate(library,{prompt='',seed=null,minutes=45,mode='mix',model={},prefs={},affinity=null,omit=[],target=null,limit=60,random=Math.random}={}){
   const spec=interpret(prompt,minutes),energyTarget=target??(seed?energy(seed):spec.energy)
-  const avoid=new Set(omit),recents=new Set((prefs.recents||[]).slice(0,25)),likes=new Set(prefs.favs)
+  const avoid=new Set([...omit,...(prefs.dislikes||[])]),recents=new Set((prefs.recents||[]).slice(0,25)),likes=new Set(prefs.favs)
   const peak=spec.label==='Fiesta'||spec.label==='Entrenar'
   const seedTerms=new Set(seed?tokens(normalized(seed)):[])
   const variety=mode==='discover'?1.6:mode==='familiar'?.15:.68
@@ -79,7 +103,13 @@ export function curate(library,{prompt='',seed=null,minutes=45,mode='mix',model=
     const overlap=[...spec.terms].filter(w=>terms.has(w)).length
     let score=overlap*3+(preference(t,model)-.5)*5
     if(artist.length>2&&spec.positive.includes(artist))score+=6
+    if(spec.classics){
+      if(!classicMatch(t,spec))continue
+      if(!isEdit(t))score+=5
+    }
     if(seed){
+      const fit=similarity(seed.acoustic,t.acoustic)
+      if(fit!==null)score+=(fit-.37)*6.2
       const same=t.category&&t.category===seed.category&&t.category!=='Sin clasificar'
       const related=[...seedTerms].filter(x=>terms.has(x)).length
       score+=(same?2.7:0)+(artist&&artist===clean(seed.artist||'')?2.2:0)+Math.min(1.5,related*.36)
@@ -87,6 +117,7 @@ export function curate(library,{prompt='',seed=null,minutes=45,mode='mix',model=
     if(spec.label==='Enfoque'&&/instrumental|piano|ambient|jazz|lofi/.test(words))score+=3
     if(spec.label==='Recuerdos'&&/retro|classic|clasico|\b(19[6789]\d|200\d)\b/.test(words))score+=3
     if(spec.label==='Romántico'&&/bachata|amor|love|balada|romant/.test(words))score+=3
+    if(affinity)score+=affinity.get(t.id)||0
     if(likes.has(t.id))score+=mode==='familiar'?2.2:mode==='discover'?-.5:.85
     if(recents.has(t.id))score+=mode==='familiar'?1:mode==='discover'?-4:-1.25
     candidates.push({t,score:score+random()*variety,energy:energy(t),artist,overlap})

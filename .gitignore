@@ -83,3 +83,18 @@ backups/
 *integridad*.json
 **/correction-plan.*
 **/corrections.*
+# Solo se versiona el código genérico de correcciones y sus pruebas sintéticas.
+!public/corrections.js
+!worker/corrections.mjs
+!tests/corrections.test.mjs
+
+# Local-only workspace data
+.claude/
+.idea/
+.vscode/
+*.har
+*.sqlite-*
+*.sql.gz
+secrets/
+coverage/
+*.local

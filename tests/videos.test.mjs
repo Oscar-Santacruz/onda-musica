@@ -4,7 +4,7 @@ import {mediaIDs,mediaKey,isVideo,urlsFor,videoTitle,LinkedLists,validLink} from
 import {searchMusic,matchesLink} from '../public/search.js'
 import {changeYouTube} from '../worker/music.mjs'
 
-const v='Ejemplo0001',key='v:'+v,list='PLabcdef1234',origin='https://music.test'
+const v='T_FkEw27XJ0',key='v:'+v,list='PLabcdef1234',origin='https://music.test'
 const music='https://music.youtube.com/watch?v='+v
 const youtube='https://www.youtube.com/watch?v='+v
 test('Reconoce videos compartidos, canciones, Shorts y transmisiones en el celular',()=>{
@@ -76,16 +76,16 @@ test('Los videos se guardan, se renombran y se quitan sin afectar a las playlist
   assert.equal((await phone.change('add',key,'Otro',true)).duplicate,true)
   await phone.change('add',key,'Mi video')
   assert.deepEqual(phone.get(key),{id:key,name:'Mi video'})
-  await phone.change('rename',key,'Banda Solar')
-  assert.equal(phone.get(key).name,'Banda Solar')
+  await phone.change('rename',key,'Soda Stereo')
+  assert.equal(phone.get(key).name,'Soda Stereo')
   await phone.change('remove',key)
   assert.equal(phone.items.length,1)
   assert.equal(phone.get(v).name,legacy.name)
 })
 test('Un video guardado evita que Buscar abra una consulta externa',()=>{
-  const savedVideo=matchesLink('Banda Solar — De Música Clara','clara banda musica')
+  const savedVideo=matchesLink('Soda Stereo — De Música Ligera','ligera soda musica')
   assert.ok(savedVideo)
-  assert.ok(!matchesLink('Otro título','Banda Solar'))
-  assert.equal(searchMusic([],'Banda Solar',()=>{}, {savedVideo}).url,undefined)
-  assert.ok(searchMusic([],'Banda Solar',()=>{}).url)
+  assert.ok(!matchesLink('Otro título','Soda Stereo'))
+  assert.equal(searchMusic([],'Soda Stereo',()=>{}, {savedVideo}).url,undefined)
+  assert.ok(searchMusic([],'Soda Stereo',()=>{}).url)
 })

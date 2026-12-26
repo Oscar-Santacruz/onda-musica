@@ -1,0 +1,58 @@
+.ac-lab{max-width:1060px;margin:0 auto 48px;min-width:0}
+.ac-lab h1{font-size:clamp(2.1rem,5.3vw,4.05rem);letter-spacing:-.055em;line-height:1.08;margin:12px 0 13px}
+.ac-lab p{font-size:1rem;color:var(--sub);line-height:1.5;overflow-wrap:anywhere}
+.ac-top,.ac-focus{border:1px solid var(--line);background:var(--panel);border-radius:18px;padding:clamp(17px,3vw,34px)}
+.ac-top{background:radial-gradient(ellipse at 96% 5%,#71371f 0,transparent 61%),linear-gradient(125deg,#281c21,#301e19)}
+.ac-top p{color:#ffe5da;max-width:700px}
+.ac-kicker{display:flex;align-items:center;gap:9px;color:#ffb292;font-size:.875rem;font-weight:700;letter-spacing:.1em}
+.ac-total,.ac-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.ac-total{margin:23px 0 9px;font-variant-numeric:tabular-nums}
+.ac-total span{color:#ffd2bc}
+.ac-meter{height:8px;background:#ffffff24;border-radius:6px;overflow:hidden}
+.ac-meter i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.ac-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:19px;align-items:center}
+.ac-actions .btn,.ac-open.btn{min-height:43px;font-size:.94rem}
+.ac-top .btn:not(.primary){background:#201d20d9;border:1px solid #ffffff25}
+.ac-actions [aria-pressed=true],.ac-open.btn{color:#ffb193;border:1px solid #ff855455;background:#ff71410c}
+.ac-top .sign-in{display:inline-flex;margin-top:17px}
+.ac-lab .ac-note{margin:16px 2px 25px;font-size:.93rem;max-width:85ch}
+.ac-progress{margin-top:20px;border-top:1px solid #ffffff20;padding-top:15px}
+.ac-progress [data-ac-status]{font-size:.93rem}
+.ac-progress[data-error] p{color:#ffbbad}
+.ac-progress>div:first-child{display:flex;align-items:center;gap:16px;margin-bottom:10px}
+.ac-progress progress{min-width:0;flex:1;accent-color:var(--accent);height:11px}
+.ac-heading{margin:32px 0 15px}
+.ac-heading .ac-actions{margin-top:0}
+.ac-picker{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px;margin-bottom:14px}
+.ac-picker .field{font-size:1rem;width:100%;text-overflow:ellipsis;color:var(--txt);background-color:#161618;border:1px solid #ffffff27;min-height:45px;border-radius:10px;padding:0 13px}
+.ac-picker select.field{appearance:none;padding-right:35px;background-image:linear-gradient(45deg,transparent 50%,#ccc 50%),linear-gradient(135deg,#ccc 50%,transparent 50%);background-position:calc(100% - 19px) 52%,calc(100% - 14px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+.ac-picker option{background:#212123}
+.ac-demo{color:#98e7d3;font-size:.91rem;font-weight:700}
+.ac-seed{display:flex;align-items:center;gap:14px;margin-bottom:19px;min-width:0}
+.ac-seed>.art{width:72px;height:72px;flex:none}
+.ac-seed .meta{display:grid;min-width:0;flex:1;text-align:left}
+.ac-seed .meta b,.ac-seed .meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ac-seed .meta b{font-size:1.2rem}
+.ac-seed .meta span{font-size:1rem;color:var(--sub)}
+.ac-spectrum{display:flex;gap:5px;align-items:flex-end;height:54px}
+.ac-spectrum i{border-radius:3px;width:8px;background:linear-gradient(#ffae89,var(--accent))}
+.ac-numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 10px;margin-bottom:14px;padding-top:16px;border-top:1px solid var(--line)}
+.ac-numbers span,.ac-numbers b{display:block}
+.ac-numbers span{font-size:.9rem;color:var(--sub);margin-bottom:2px}
+.ac-numbers b{font-size:1.08rem;letter-spacing:-.025em}
+.ac-focus p{font-size:.92rem}
+.ac-focus p+.btn{margin-top:16px}
+.ac-lab .ac-heading .btn{padding:0 15px;font-size:.9rem}
+.ac-entry{margin-top:14px}
+@media(max-width:760px){
+ .ac-picker{grid-template-columns:minmax(0,1fr)}
+ .ac-numbers{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ac-seed>.art{width:54px;height:54px}
+ .ac-spectrum{gap:3px;height:40px}
+ .ac-spectrum i{width:4px}
+ .ac-actions{gap:7px}
+ .ac-lab .ac-heading .btn{padding:0 12px}
+ .ac-lab .ac-heading{margin-top:23px}
+ .ac-top .ac-actions .btn{max-width:100%;white-space:normal}
+}
+@media(max-width:390px){.ac-top .ac-actions .btn{width:100%;justify-content:center}.ac-seed{gap:9px}}

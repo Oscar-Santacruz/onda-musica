@@ -1,4 +1,4 @@
-import {fingerprint,inspect,getAudio} from './library.js?v=11'
+import {fingerprint,inspect,getAudio} from './library.js?v=25'
 import {preflight,MetadataError} from './metadata.js?v=10'
 import {profileHeader} from './account.js?v=11'
 const MiB=1024*1024
@@ -79,7 +79,7 @@ export async function importFolder(files,existing,onStatus,stop){
         const info=local?preflight(local):await inspect(file,id)
         const cover=info.cover?.split(',')[1]
         const track={id,size:file.size,title:info.title.slice(0,240),artist:info.artist.slice(0,240),
-          album:info.album.slice(0,240),genre:info.genre?.slice(0,60),duration:info.duration,cover:cover?.length<=160000?cover:null}
+          album:info.album.slice(0,240),genre:info.genre?.slice(0,60),year:info.year,bpm:info.bpm,duration:info.duration,cover:cover?.length<=160000?cover:null}
         if(!Number.isFinite(track.duration)||track.duration<=0||track.duration>86400)throw Error()
         seen.add(id);items.push({track,file});size+=file.size
       }catch(e){invalid(name,e instanceof MetadataError?e.message:'No se pudo leer el audio')}

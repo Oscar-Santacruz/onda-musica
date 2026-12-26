@@ -7,6 +7,7 @@ export async function community(req,env,viewer,url,h){
   const {DB:db}=env
   const {json,problem,invalid,readBody,bump,trackRE,serveAudio,serveCover}=h
   const path=url.pathname, params=url.searchParams
+  if(path==='/api/community/all')return contributeAll(req,db,viewer,h)
   if(path==='/api/community/requests')return songRequests(req,db,viewer,params,h)
   const unavailable=()=>problem(404,'Este aporte ya no está disponible.')
   if(path==='/api/community'&&req.method==='GET'){
@@ -72,6 +73,70 @@ export async function community(req,env,viewer,url,h){
     return part==='audio'?serveAudio(req,env,id,row):serveCover(req,row)
   }
   return problem(405,'Método no admitido.')
+}
+
+// Evaluate randomblob per row so every new contribution gets its own UUIDv4.
+const shareUUID=`lower(hex(randomblob(4))||'-'||hex(randomblob(2))||'-4'||substr(hex(randomblob(2)),2)
+  ||'-'||substr('89ab',1+(random() & 3),1)||substr(hex(randomblob(2)),2)||'-'||hex(randomblob(6)))`
+
+function summary(db,owner,now){
+  return q(db,`SELECT total,shared,total-shared AS pending,
+      upper(substr(digest,1,8)) AS importCode,expires AS importExpires,
+      digest=community_digest AND expires=community_expires AS includingImport
+    FROM (SELECT count(*) AS total,count(share_id) AS shared FROM music WHERE owner=?)
+    LEFT JOIN music_import ON owner=? AND digest IS NOT NULL AND expires>?`,owner,owner,now)
+}
+const asState=row=>({...row,includingImport:Boolean(row.includingImport)})
+
+async function contributeAll(req,db,owner,{json,readBody,invalid,problem}){
+  if(req.method==='GET')return json(asState(await summary(db,owner,Date.now()).first()))
+  if(req.method==='DELETE'){
+    const [,state]=await db.batch([
+      q(db,'UPDATE music_import SET community_digest=NULL,community_expires=NULL WHERE owner=?',owner),
+      summary(db,owner,Date.now())
+    ])
+    return json(asState(state.results[0]))
+  }
+  if(req.method!=='POST')return problem(405,'Método no admitido.')
+  const body=await readBody(req)
+  if(body?.rights!==rights||body.confirm!=='all-and-current-import-v1')return invalid()
+  const {importCode,importExpires}=body
+  const withPC=importCode!==null
+  if(withPC?typeof importCode!=='string'||!/^[0-9A-F]{8}$/.test(importCode)||!Number.isSafeInteger(importExpires)
+    :importExpires!==null)return invalid()
+
+  // Guard every write with the same grant check inside a single D1 transaction.
+  const now=Date.now()
+  const active='owner=? AND digest IS NOT NULL AND expires>?'
+  const matches=active+' AND upper(substr(digest,1,8))=? AND expires=?'
+  const guard=withPC?'EXISTS (SELECT 1 FROM music_import WHERE '+matches+')'
+    :'NOT EXISTS (SELECT 1 FROM music_import WHERE '+active+')'
+  const args=withPC?[owner,now,importCode,importExpires]:[owner,now]
+  const pending='owner=? AND share_id IS NULL'
+  const writes=[
+    q(db,`INSERT INTO collection(owner,revision) SELECT ?,?
+      WHERE EXISTS (SELECT 1 FROM music WHERE ${pending}) AND ${guard}
+      ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision`,owner,crypto.randomUUID(),owner,...args),
+    q(db,`UPDATE music SET share_id=${shareUUID},shared_at=? WHERE ${pending} AND ${guard}`,now,owner,...args)
+  ]
+  if(withPC)writes.push(q(db,`UPDATE music_import SET community_digest=digest,community_expires=expires
+    WHERE ${matches}`,...args))
+  const results=await db.batch([...writes,summary(db,owner,now)])
+  const state=asState(results.at(-1).results[0])
+  if(state.importCode!==importCode||state.importExpires!==importExpires)
+    return problem(409,'Cambió el permiso de la PC. Volvé a revisar las canciones antes de compartir.')
+  return json({...state,added:results[1].meta.changes})
+}
+
+// Only keys just allocated in this batch can match. A duplicate, even if
+// withdrawn during a retry, still has its old object key and stays private.
+export function contributeBatch(db,owner,grant,lease,rows){
+  const now=Date.now()
+  return q(db,`UPDATE music SET share_id=${shareUUID},shared_at=?
+    WHERE owner=? AND share_id IS NULL AND (id,object_key) IN (VALUES ${rows.map(()=>'(?,?)').join(',')})
+    AND EXISTS (SELECT 1 FROM music_import WHERE owner=? AND lease=? AND digest=? AND expires=?
+      AND expires>? AND community_digest=digest AND community_expires=expires)`,
+    now,owner,...rows.flatMap(r=>[r.id,r.key]),owner,lease,grant.digest,grant.expires,now)
 }
 
 // Each row represents one account's vote, never a file or an upload grant.

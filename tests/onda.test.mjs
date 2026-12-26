@@ -10,7 +10,7 @@ const audio=(data,name='archivo.mp3')=>new File([data],name,{type:'audio/mpeg'})
 const frame=(id,data,v=3)=>[...chars(id),...(v===2?[0,0,data.length]:[0,0,0,data.length,0,0]),...data]
 const tag=(v,data)=>Uint8Array.from([...chars('ID3'),v,0,0,0,0,0,data.length,...data])
 
-test('Las muestras tienen audio, portadas y metadatos que coinciden con el catálogo',{skip:!samples.length},async()=>{
+test('Las muestras tienen audio, portadas y metadatos que coinciden con el catálogo',async()=>{
   for(const t of samples){
     const bytes=await readFile(new URL('../public/'+t.url,import.meta.url))
     const pic=await readFile(new URL('../public/'+t.cover,import.meta.url))

@@ -1,0 +1,7 @@
+@font-face{font-family:DM;src:url(/fonts/DMSans_700Bold.ttf)}*{box-sizing:border-box}
+body{min-height:100dvh;margin:0;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse 65% 80% at 48% 0,#43231c66,transparent),#111113;color:white;font:17px/1.5 system-ui,sans-serif}
+main{width:min(100%,430px);padding:clamp(22px,5vw,36px);border-radius:26px;background:#201f21;border:1px solid #ffffff18}
+header,h1,a{font-family:DM,system-ui,sans-serif;font-weight:700}
+header{display:flex;align-items:center;gap:12px;font-size:24px}
+h1{font-size:clamp(28px,6vw,38px);line-height:1.02;margin:42px 0 14px;letter-spacing:-.045em}
+p{color:#ccc8c6;margin:0 0 36px}a{display:block;color:#1e120b;background:#ff9b74;border-radius:24px;text-align:center;text-decoration:none;padding:12px 10px;font-size:16px}a:hover{background:#ffb692}

@@ -1,3 +1,4 @@
+import {release} from './release.mjs'
 import template from '../shell.html?raw'
 import {chatGPTSignInPath,chatGPTSignOutPath} from './chatgpt-auth'
 
@@ -16,13 +17,23 @@ function firstName(request: Request){
     return /^[\p{L}\p{M}.-]{1,35}$/u.test(name)?name:''
   }catch{return ''}
 }
-export async function renderShell(request: Request){
-  return template
+// Dev keeps the editable modules. The build packs the same files in shell order.
+const shell=import.meta.env.PROD?template
+  .replace(/(?:<link rel="stylesheet" [^>]+>\s*)+/, '<link rel="stylesheet" href="music-app.css?v=__RELEASE__">\n')
+  .replace('src="app.js?', 'src="music-app.js?'):template
+export async function renderShell(request: Request, radio='local', voice='local'){
+  return shell
+    .replaceAll('__RELEASE__',release)
+    .replace('__VOICE_MODE__',voice)
+    .replace('__RADIO_MODE__',radio)
+    .replace('__PUBLIC_MODE__',request.headers.get('oai-authenticated-user-id')?'publisher':'listener')
     .replace('__ACCOUNT_NAME__',firstName(request))
     .replace('__PROFILE_KEY__',await profileKey(request))
     .replace('__SIGN_OUT__',chatGPTSignOutPath('/'))
     .replace('__ONDA_SESSION__',request.headers.get('oai-authenticated-user-id')?'member':'guest')
     .replace('__ONDA_LOGIN__',chatGPTSignInPath('/'))
+    .replace('__CORRECTION_LOGIN__',chatGPTSignInPath('/?corregir=1'))
+    .replace('__ALIAS_LOGIN__',chatGPTSignInPath('/?corregir=14'))
     .replace('__DEVICES_LOGIN__',chatGPTSignInPath('/?dispositivos=1'))
     .replace('__ZIP_LOGIN__',chatGPTSignInPath('/?importar=zip'))
     .replace('__REQUESTS_LOGIN__',chatGPTSignInPath('/?pedidos=1'))

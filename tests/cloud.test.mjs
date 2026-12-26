@@ -1,7 +1,4 @@
-import {test as nodeTest, before,after} from 'node:test'
-import {existsSync} from 'node:fs'
-const demos=existsSync('public/audio/8.mp3')
-const test=demos ? nodeTest : nodeTest.skip
+import {test,before,after} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile,readdir} from 'node:fs/promises'
 import {Miniflare} from 'miniflare'
@@ -18,9 +15,8 @@ const query=(endpoint,opts={},owner='test-a')=>worker.dispatchFetch(origin+endpo
 const update=(endpoint,data)=>query(endpoint,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(data)})
 const put=(path,body)=>query(path,{method:'PUT',body,headers:{'content-type':'audio/mpeg','x-onda-song':Buffer.from(JSON.stringify(meta)).toString('base64')}})
 before(async()=>{
-  if(!demos)return
   const modules=[{type:'ESModule',path:'worker/test-entry.mjs',contents:"import {musicAPI} from './music.mjs'; export default {fetch:musicAPI}"},
-    ...['music','playlist-links','import','devices','jam','community'].map(name=>({type:'ESModule',path:'worker/'+name+'.mjs'}))]
+    ...['music','playlist-links','import','devices','jam','community','corrections','empty-plan'].map(name=>({type:'ESModule',path:'worker/'+name+'.mjs'}))]
   worker=new Miniflare({modules,compatibilityDate:'2026-05-15',d1Databases:['DB'],r2Buckets:['BUCKET'],cf:false})
   const db=await worker.getD1Database('DB')
   for(const file of (await readdir('drizzle')).filter(f=>f.endsWith('.sql')).sort())
@@ -166,7 +162,7 @@ test('Se guarda YouTube sin MP3 previos, se actualiza en la otra sesión y se a�
     const device=()=>new Cloud({favs:[],lists:[]},()=>{})
     const phone=device(),pc=device()
     await Promise.all([phone.pull(),pc.pull()])
-    const key='PLDemoPlaylist0001',name='Para manejar'
+    const key='PLC77007E23FF423C6',name='Para manejar'
     assert.equal((await phone.linkPlaylist('add',key,name)).youtube.length,1)
     assert.ok(await pc.pull())
     assert.deepEqual(pc.youtube,[{id:key,name}])
@@ -271,19 +267,23 @@ test('Solo el propietario publica con permiso, un tercero escucha por rango, pue
   assert.equal((await query(path+'/cover',{},'charlie')).status,404)
   assert.equal((await libraryFor('alpha')).length,2)
 })
-test('El permiso de la PC solo permite comprobar e importar archivos privados y se puede revocar',async()=>{
+test('La PC puede importar canciones públicas pero no leer la biblioteca, y el permiso se puede revocar',async()=>{
   const key='1'.repeat(64),digest=createHash('sha256').update(key).digest('hex')
   const headers={'X-Music-Upload':key}
   const p='/api/import'
   const check=()=>postBody(p+'/check',{ids:[id]},null,headers)
   assert.equal((await check()).status,401)
-  assert.equal((await postBody(p+'/authorize',{digest,allowPrivateUpload:true},'device')).status,200)
+  assert.equal((await postBody(p+'/authorize',{digest,allowPrivateUpload:true},'device')).status,400)
+  assert.equal((await postBody(p+'/authorize',{digest,allowPublicUpload:true},'device')).status,200)
   assert.deepEqual((await (await check()).json()).existing,[])
   assert.equal((await query('/api/library',{headers},null)).status,403)
   assert.equal((await postBody('/api/community',{},null,headers)).status,403)
   assert.equal((await send(pack([await asItem(mp3)]),null,headers)).status,200)
   assert.deepEqual((await (await check()).json()).existing,[id])
-  assert.equal((await libraryFor('device')).length,1)
+  const deviceSongs=await libraryFor('device')
+  assert.equal(deviceSongs.length,1)
+  assert.ok(deviceSongs[0].catalogCode)
+  assert.equal((await query('/api/listen/'+deviceSongs[0].catalogCode+'/audio',{method:'HEAD'},null)).status,200)
   assert.equal((await shared('beta')).length,0)
   assert.equal((await postBody(p+'/finish',{},null,headers)).status,200)
   assert.equal((await check()).status,401)
@@ -352,7 +352,7 @@ test('La comunidad admite selección múltiple, paginación estable y no filtra 
 })
 test('El importador rechaza autorizaciones vencidas, de otro origen o revocadas por el usuario',async()=>{
   const owner='pairing-test',key='2'.repeat(64),digest=createHash('sha256').update(key).digest('hex')
-  const grant={digest,allowPrivateUpload:true}
+  const grant={digest,allowPublicUpload:true}
   const check=()=>postBody('/api/import/check',{ids:[id]},null,{'X-Music-Upload':key})
   assert.equal((await postBody('/api/import/authorize',grant,owner,{Origin:'https://otro.test'})).status,403)
   assert.equal((await postBody('/api/import/authorize',grant,owner)).status,200)
@@ -423,6 +423,13 @@ test('Control remoto aislado, requiere autorización y confirma una sola ejecuci
   assert.equal((await list('alpha'))[0].ack,send.requestId)
   await postBody(p,send)
   assert.equal((await (await postBody(p,pulse)).json()).command,null)
+  const sharedId='a-'+(await (await query('/api/catalog',{},null)).json()).tracks[0].code
+  const begin={...send,op:'start',value:0,track:sharedId,requestId:crypto.randomUUID()}
+  assert.equal((await postBody(p,{...begin,queue:[sharedId,'a-'+crypto.randomUUID()]})).status,400)
+  assert.equal((await postBody(p,begin)).status,200)
+  const fromCatalog=await (await postBody(p,{...pulse,state:{...state,track:sharedId}})).json()
+  assert.equal(fromCatalog.command.track,sharedId)
+  assert.equal((await list('alpha'))[0].state.track,sharedId)
   await postBody(p,{action:'leave',id:target},'beta')
   assert.equal((await list('alpha')).length,1)
   await postBody(p,{action:'leave',id:target})
@@ -432,11 +439,56 @@ test('Control remoto aislado, requiere autorización y confirma una sola ejecuci
   assert.equal((await list('alpha')).length,0)
   assert.equal((await postBody(p,{...pulse,...stale})).status,404)
 })
-test('El género se puede guardar y queda privado para su dueño',async()=>{
+test('Dos inicios simultáneos reservan una sola salida por cuenta. La clave del receptor no se comparte',async()=>{
+  const path='/api/devices',owner='auto-output-a'
+  const route=(label,extra={},who=owner)=>postBody(path,{action:'route',label,...extra},who)
+  const pair=await Promise.all(['PC Windows','iPhone'].map(async name=>good(await route(name))))
+  assert.equal(pair.filter(x=>x.starting).length,1)
+  const key=pair.find(x=>x.receiver).receiver
+  assert.ok(key.id&&key.secret)
+  const state={playing:true,position:4,duration:200,volume:.7,title:'Sonando',track:'o1'}
+  const pulse=playing=>postBody(path,{action:'pulse',...key,state:{...state,playing}},owner)
+  assert.equal((await pulse(false)).status,200)
+  assert.equal((await good(await route('Antes de que el navegador habilite audio'))).starting,true)
+  assert.equal((await pulse(true)).status,200)
+  const answer=await good(await route('Otro equipo'))
+  assert.equal(answer.target.id,key.id)
+  assert.equal(answer.target.state.playing,true)
+  assert.equal(answer.target.state.track,'o1')
+  assert.equal(JSON.stringify(answer).includes(key.secret),false)
+  assert.equal(answer.target.starting,false)
+  assert.equal((await route('otro',{id:key.id,secret:crypto.randomUUID()})).status,404)
+  assert.equal((await route('otro',key,'auto-output-b')).status,404)
+  assert.ok((await good(await route('Otra cuenta',{},'auto-output-b'))).receiver)
+  assert.equal((await route('Otro equipo',{},null)).status,401)
+  assert.equal((await pulse(false)).status,200)
+  const reused=await good(await route(key.label,key))
+  assert.equal(reused.receiver.id,key.id)
+  assert.equal((await good(await query(path,{},owner))).devices.length,1)
+  const db=await worker.getD1Database('DB')
+  await db.prepare('UPDATE player_devices SET updated=0 WHERE owner=?').bind(owner).run()
+  const next=await good(await route('iPhone'))
+  assert.notEqual(next.receiver.id,key.id)
+  assert.equal((await pulse(true)).status,404)
+})
+test('La detección automática también reconoce salidas anteriores que el usuario habilitó desde Dispositivos',async()=>{
+  const owner='auto-output-legacy',path='/api/devices'
+  const register=async(label,playing)=>good(await postBody(path,{action:'join',label,
+    state:{playing,position:1,duration:89,volume:.6,title:'Demo',track:'o0'}},owner))
+  const pc=await register('PC Windows',true)
+  await register('iPhone',false)
+  const response=await good(await postBody(path,{action:'route',label:'Mac'},owner))
+  assert.equal(response.target.id,pc.id)
+  assert.equal(response.target.label,'PC Windows')
+  assert.equal(response.receiver,undefined)
+})
+test('El género se guarda en la cuenta y se ve en el catálogo público',async()=>{
   const song=(await (await query('/api/library')).json()).tracks.find(s=>s.id===id)
   const res=await update('/api/tracks/'+id,{...song,genre:'Funk'})
   assert.equal((await res.json()).track.genre,'Funk')
   assert.equal((await (await query('/api/library')).json()).tracks.find(s=>s.id===id).genre,'Funk')
+  const directory=await (await query('/api/catalog',{},null)).json()
+  assert.equal(directory.tracks.find(t=>t.code===song.catalogCode).genre,'Funk')
 })
 
 const jam=(action,extra={},account=null)=>postBody('/api/jam',{action,...extra},account)
@@ -616,7 +668,7 @@ test('Solo el dueño crea y anula el enlace de una canción. Audio y carátula c
 })
 
 import {playlistInfo} from '../worker/playlist-links.mjs'
-test('Playlist compartida en vivo, aislada por cuenta y revocable sin publicar canciones individuales',async()=>{
+test('Playlist compartida en vivo, aislada por cuenta y revocable independientemente de sus canciones',async()=>{
   const db=await worker.getD1Database('DB')
   const owner='playlist-A',other='playlist-B',list='p1783471187364',name='Verano & <fiesta>'
   const ep='/api/playlists/'+list+'/link'
@@ -731,4 +783,38 @@ test('Una playlist con muestras sincroniza su orden al compartirla, incluso sin 
     assert.deepEqual(pc.prefs.lists,[])
     assert.equal(await playlistInfo(db,code),null)
   }finally{globalThis.fetch=original}
+})
+
+test('Motor de sonido · exige sesión y escritura propia, deduplica y conserva ID3, audio y permisos',async()=>{
+  const path='/api/acoustic'
+  const trackId='m1250-0aefd'
+  const owner='acoustic-owner'
+  const item={id:trackId,sound:[1,480,62,61,39,55,13,100,53,36,36,32,22,14,11,6]}
+  const post=(items,person=owner,headers={})=>query(path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify({items})},person)
+  const db=await worker.getD1Database('DB')
+  const code=crypto.randomUUID()
+  await db.prepare("INSERT INTO music(owner,id,object_key,title,artist,album,duration,size,added,revision,bpm,catalog_code) VALUES(?,?,'ignore','Tema','Autor','Álbum',190,1250,1,'v',111,?)").bind(owner,trackId,code).run()
+  assert.equal((await post([item],null)).status,401)
+  assert.equal((await post([item],owner,{Origin:'https://other.test'})).status,403)
+  assert.equal((await post([item],null,{'X-Music-Upload':'abc'})).status,403)
+  for(const bad of [[],[item,item],[{...item,sound:[1]}],[{...item,sound:[1,999,...item.sound.slice(2)]}],[{...item,sound:[1,460,'t',...item.sound.slice(3)]}],[{...item,id:'a-'+code}],Array(33).fill(item)])assert.equal((await post(bad)).status,400)
+  const miss=await post([item],'different-owner')
+  assert.equal(miss.status,200)
+  assert.deepEqual((await miss.json()).saved,[])
+  const pull=async()=> (await query('/api/library',{},owner)).json()
+  const before=await pull()
+  assert.equal(before.tracks[0].acoustic,undefined)
+  const reply=await post([item])
+  const data=await reply.json()
+  assert.equal(reply.status,200,JSON.stringify(data))
+  assert.deepEqual(data,{saved:[trackId],changed:1})
+  const after=await pull()
+  assert.notEqual(after.revision,before.revision)
+  assert.deepEqual(after.tracks[0],{...before.tracks[0],acoustic:item.sound})
+  assert.deepEqual(await (await post([item])).json(),{saved:[trackId],changed:0})
+  assert.equal((await pull()).revision,after.revision)
+  assert.equal((await query('/api/library?since='+after.revision,{},owner)).status,204)
+  const pub=await (await query('/api/catalog',{},null)).json()
+  assert.deepEqual(pub.tracks.find(t=>t.code===code)?.acoustic,item.sound)
+  assert.ok(!JSON.stringify(pub).includes(trackId))
 })

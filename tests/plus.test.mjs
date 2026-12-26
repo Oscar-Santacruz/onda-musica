@@ -1,5 +1,4 @@
 import {test} from 'node:test'
-import {existsSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {execFileSync,spawnSync} from 'node:child_process'
 import {readFile} from 'node:fs/promises'
@@ -45,13 +44,13 @@ test('ZIP por lotes extrae MP3 exactos y rechaza rutas no seguras y otros tipos 
 b=io.BytesIO()
 with zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED) as z:
  for name in ['álbum/Canción.mp3','cover.png','disco/Covers/omit.mp3','__MACOSX/a.mp3','notas.txt']:
-  z.writestr(name,bytes(range(256))*4 if name.startswith('álbum') else b'a'*400)
+  z.writestr(name,open('public/audio/0.mp3','rb').read() if name.startswith('álbum') else b'a'*400)
 sys.stdout.buffer.write(b.getvalue())`],{maxBuffer:4e6})
   const pack=await openPack(new Blob([bytes]))
   assert.equal(pack.files.length,1)
   const file=await pack.files[0].extract()
   assert.equal(file.name,'Canción.mp3')
-  assert.deepEqual(Buffer.from(await file.arrayBuffer()),Buffer.from(Array.from({length:1024},(_,i)=>i%256)))
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()),await readFile('public/audio/0.mp3'))
   await pack.close()
   const unsafe=execFileSync('python3',['-c',`import io,zipfile,sys
 b=io.BytesIO()
@@ -132,7 +131,7 @@ test('El receptor respeta la posición del tema transferido y el bloqueo de audi
   assert.equal(await run({op:'play'}),'blocked')
 })
 test('El análisis de las nueve grabaciones MP3 coincide con su tempo de composición',
-  {skip:!existsSync('public/audio/8.mp3')||spawnSync('ffmpeg',['-version']).status!==0},()=>{
+  {skip:spawnSync('ffmpeg',['-version']).status!==0},()=>{
     for(const [i,original] of [106,92,82,121,78,112,76,118,86].entries()){
       const file=execFileSync('ffmpeg',['-loglevel','error','-i','public/audio/'+i+'.mp3','-t','45','-ar','24000','-ac','1','-f','f32le','pipe:1'],{maxBuffer:5e6})
       const samples=new Float32Array(file.buffer,file.byteOffset,file.byteLength/4)

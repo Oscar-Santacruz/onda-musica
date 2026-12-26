@@ -77,7 +77,7 @@ export function parseTag(data){
   let b=data.subarray(10,10+int(data,6,4,true))
   if(flags&128&&ver<4)b=unsync(b)
   let pos=flags&64&&!old?int(b,0,4,ver===4)+(ver===3?4:0):0
-  const names={TIT2:'title',TT2:'title',TPE1:'artist',TP1:'artist',TALB:'album',TAL:'album',TCON:'genre',TCO:'genre'}
+  const names={TIT2:'title',TT2:'title',TPE1:'artist',TP1:'artist',TALB:'album',TAL:'album',TCON:'genre',TCO:'genre',TDRC:'year',TYER:'year',TYE:'year',TBPM:'bpm',TBP:'bpm'}
   for(let count=0;count<1000&&pos+(old?6:10)<b.length;count++){
     const key=str(b,pos,old?3:4)
     if(!/^[A-Z0-9]{3,4}$/.test(key))break
@@ -96,6 +96,12 @@ export function parseTag(data){
       if(img&&(!out.image||img.kind===3))out.image=img
     }
   }
+  const year=Number(/^(\d{4})(?:$|[-T /])/.exec(out.year)?.[1])
+  const bpm=Math.round(Number(out.bpm))
+  if(year>=1000&&year<=new Date().getFullYear()+1)out.year=year
+  else delete out.year
+  if(bpm>=20&&bpm<=400)out.bpm=bpm
+  else delete out.bpm
   return out
 }
 export async function tags(file){
@@ -105,12 +111,14 @@ export async function tags(file){
     const len=Math.min(10+int(h,6,4,true),file.size,16*1024*1024)
     try{info=parseTag(await bytes(file.slice(0,len)))}catch{}
   }
-  if(!info.title||!info.artist||!info.album){
+  if(!info.title||!info.artist||!info.album||!info.year){
     const tail=await bytes(file.slice(-128))
     if(str(tail,0,3)==='TAG'){
       info.title||=decode(tail.subarray(3,33))
       info.artist||=decode(tail.subarray(33,63))
       info.album||=decode(tail.subarray(63,93))
+      const year=Number(decode(tail.subarray(93,97)))
+      if(year>=1000&&year<=new Date().getFullYear()+1)info.year||=year
     }
   }
   return preflight(info,file.name)
@@ -160,6 +168,6 @@ function lengthOf(file){
   })
 }
 export async function inspect(file,id){
-  const [{title,artist,album,genre='',image},duration]=await Promise.all([tags(file),lengthOf(file)])
-  return {id,title,artist,album,genre:genre.slice(0,60),duration,cover:await thumbnail(image),size:file.size,added:Date.now()}
+  const [{title,artist,album,genre='',year,bpm,image},duration]=await Promise.all([tags(file),lengthOf(file)])
+  return {id,title,artist,album,genre:genre.slice(0,60),...(year?{year}:{}),...(bpm?{bpm}:{}),duration,cover:await thumbnail(image),size:file.size,added:Date.now()}
 }

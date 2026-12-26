@@ -1,0 +1,1 @@
+ALTER TABLE `playback` ADD `chosen` integer DEFAULT 0 NOT NULL;

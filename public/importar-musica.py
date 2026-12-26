@@ -3,7 +3,7 @@
 Instalar con python -m pip install mutagen
 Simular con python importar-musica.py --simular "D:\\Mi música"
 Las portadas JPEG pequeñas no necesitan programas extra. Para convertir otras, usá ffmpeg.
-Los archivos originales nunca se cambian. Solo escribe en tu biblioteca privada.
+Los archivos originales nunca se cambian. Los archivos nuevos y sus portadas se publican en el catálogo del servidor.
 """
 import argparse
 import base64
@@ -158,6 +158,15 @@ def read_info(path):
     genre = str(tags.get("TCON", "")).replace("\0", " ").strip()
     track["genre"] = genre.encode("utf-16-le", "replace")[:120].decode("utf-16-le", "ignore").strip()
     labels = [str(tags.get(k, "")).strip() for k in ("TIT2", "TPE1", "TALB")]
+    year = str(tags.get("TDRC", tags.get("TYER", ""))).strip()[:4]
+    if year.isascii() and year.isdigit() and len(year) == 4:
+        track["year"] = int(year)
+    try:
+        bpm = round(float(str(tags.get("TBPM", ""))))
+        if 20 <= bpm <= 400:
+            track["bpm"] = bpm
+    except (ValueError, OverflowError):
+        pass
     track["_fixed"] = labels != [track["title"], track["artist"], track["album"]]
     track["_image"] = bool(tags and tags.getall("APIC")) and not any(AD.search(normalized(v)) for v in labels)
     with path.open("rb") as f:
@@ -357,6 +366,7 @@ def main():
     if records and not args.simular:
         if not args.origen:
             parser.error("Para subir MP3, indicá --origen con la URL HTTPS de tu propia instancia.")
+        print("Los MP3 nuevos y sus portadas serán públicos. Cualquiera podrá escuchar y guardar los archivos.", flush=True)
         client = Importer(args.origen)
         print(len(records), "MP3 únicos en esta PC.", flush=True)
         try:

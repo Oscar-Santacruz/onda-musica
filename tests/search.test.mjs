@@ -41,7 +41,7 @@ test('No se envían campos vacíos, enlaces pegados ni búsquedas incompletas',(
   }
 })
 test('Si la cuenta no responde, solo se ofrece la búsqueda manual',()=>{
-  const fallback=search('Banda Solar',{unavailable:true})
+  const fallback=search('Soda Stereo',{unavailable:true})
   assert.equal(fallback.automatic,false)
   assert.ok(fallback.url)
   assert.match(fallback.message,/cuenta/)

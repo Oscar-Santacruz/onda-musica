@@ -1,3 +1,5 @@
+import {contributeBatch} from './community.mjs'
+
 // Wire format: big endian uint32 JSON byte length, UTF-8 manifest, then
 // the exact bytes of each MP3 in order. Only the manifest is buffered.
 const MiB=1024*1024, MAX=80*MiB, GROUP=48*MiB, MAX_HEADER=2*MiB
@@ -14,28 +16,29 @@ export async function grantFromRequest(req,db){
   if(!HEX.test(key))return null
   const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))
   const digest=Array.from(new Uint8Array(buf),v=>v.toString(16).padStart(2,'0')).join('')
-  return query(db,'SELECT owner,digest FROM music_import WHERE digest=? AND expires>?',digest,Date.now()).first()
+  return query(db,'SELECT owner,digest,expires FROM music_import WHERE digest=? AND expires>?',digest,Date.now()).first()
 }
 
 export async function manageImport(req,db,owner,grant,path,helpers){
   const {readBody,json,invalid,problem}=helpers
   if(path==='/api/import/authorize'&&!grant){
     if(req.method==='DELETE'){
-      await query(db,'UPDATE music_import SET digest=NULL,expires=0 WHERE owner=?',owner).run()
+      await query(db,'UPDATE music_import SET digest=NULL,expires=0,community_digest=NULL,community_expires=NULL WHERE owner=?',owner).run()
       return json({revoked:true})
     }
     if(req.method!=='POST')return invalid()
     const data=await readBody(req)
-    if(!HEX.test(data?.digest)||data?.allowPrivateUpload!==true||typeof data.digest!=='string')return invalid()
+    if(!HEX.test(data?.digest)||data?.allowPublicUpload!==true||typeof data.digest!=='string')return invalid()
     const expires=Date.now()+expiresIn
     const r=await query(db,`INSERT INTO music_import(owner,digest,expires) VALUES(?,?,?)
-      ON CONFLICT(owner) DO UPDATE SET digest=excluded.digest,expires=excluded.expires
+      ON CONFLICT(owner) DO UPDATE SET digest=excluded.digest,expires=excluded.expires,
+        community_digest=NULL,community_expires=NULL
       WHERE music_import.lease IS NULL OR music_import.lease_until<=?`,owner,data.digest,expires,Date.now()).run()
     if(!r.meta.changes)return waitReply()
     return json({expires})
   }
   if(path==='/api/import/finish'&&grant&&req.method==='POST'){
-    await query(db,'UPDATE music_import SET digest=NULL,expires=0 WHERE owner=? AND digest=?',owner,grant.digest).run()
+    await query(db,'UPDATE music_import SET digest=NULL,expires=0,community_digest=NULL,community_expires=NULL WHERE owner=? AND digest=? AND expires=?',owner,grant.digest,grant.expires).run()
     return json({revoked:true})
   }
   if(path==='/api/import/check'&&req.method==='POST'){
@@ -121,6 +124,10 @@ async function writeObject(bucket,key,t,first,input){
   if(r.status==='rejected'||body.status==='rejected'||r.value?.size!==t.size)throw Error('R2')
 }
 
+export function audioTags(t){
+  return [Number.isInteger(t.year)&&t.year>=1000&&t.year<=new Date().getFullYear()+1?t.year:null,
+    Number.isInteger(t.bpm)&&t.bpm>=20&&t.bpm<=400?t.bpm:null]
+}
 export async function importBatch(req,env,owner,grant,{json,problem,bump,isAudio}){
   const {DB:db,BUCKET:bucket}=env
   if(!req.body||req.headers.get('Content-Type')!=='application/vnd.musica.batch')return bad()
@@ -130,7 +137,7 @@ export async function importBatch(req,env,owner,grant,{json,problem,bump,isAudio
   try{items=await readHeader(input,req.headers)}catch(e){if(e instanceof Invalid)return bad();throw e}
   const lease=crypto.randomUUID(), now=Date.now(),until=now+10*60*1000
   const lock=grant
-    ?query(db,`UPDATE music_import SET lease=?,lease_until=? WHERE owner=? AND digest=? AND expires>? AND lease_until<=?`,lease,until,owner,grant.digest,now,now)
+    ?query(db,`UPDATE music_import SET lease=?,lease_until=? WHERE owner=? AND digest=? AND expires=? AND expires>? AND lease_until<=?`,lease,until,owner,grant.digest,grant.expires,now,now)
     :query(db,`INSERT INTO music_import(owner,lease,lease_until) VALUES(?,?,?)
         ON CONFLICT(owner) DO UPDATE SET lease=excluded.lease,lease_until=excluded.lease_until
         WHERE music_import.lease_until<=?`,owner,lease,until,now)
@@ -157,15 +164,16 @@ export async function importBatch(req,env,owner,grant,{json,problem,bump,isAudio
       pending.set(key,t.id)
       await writeObject(bucket,key,t,first,input)
       rows.push({id:t.id,key})
-      statements.push(query(db,`INSERT INTO music(owner,id,object_key,title,artist,album,genre,duration,size,added,revision,artwork)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO NOTHING`,
-        owner,t.id,key,t.title.trim(),t.artist.trim(),t.album.trim(),typeof t.genre==='string'?t.genre.trim().replace(/[\x00-\x1f]/g,'').slice(0,60):'',t.duration,t.size,now-rows.length,rev,t.cover||null))
+      statements.push(query(db,`INSERT INTO music(owner,id,object_key,title,artist,album,genre,duration,size,added,revision,artwork,catalog_code,year,bpm)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO NOTHING`,
+        owner,t.id,key,t.title.trim(),t.artist.trim(),t.album.trim(),typeof t.genre==='string'?t.genre.trim().replace(/[\x00-\x1f]/g,'').slice(0,60):'',t.duration,t.size,now-rows.length,rev,t.cover||null,crypto.randomUUID(),...audioTags(t)))
     }
     await input.end()
     if(rows.length){
       // The whole index changes atomically. If a response is lost, a retry
       // can distinguish a committed upload from an abandoned one.
       uncertain=true
+      if(grant)statements.push(contributeBatch(db,owner,grant,lease,rows))
       const result=await db.batch([...statements,bump(db,owner)])
       rows.forEach(({key,id},i)=>{
         if(result[i].meta.changes){inserted.push(id);pending.delete(key)}

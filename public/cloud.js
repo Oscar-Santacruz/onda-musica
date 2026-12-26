@@ -23,15 +23,18 @@ const post=(path,body)=>request(path,{method:'PATCH',headers:{'Content-Type':'ap
 const endpoint=id=>'/api/tracks/'+id
 export const streamURL=id=>endpoint(id)+'/audio'
 const unique=array=>[...new Set(array)]
-const noGroups=()=>({favs:[],lists:[]})
-const info=({title,album,artist,genre})=>({title,artist,album,genre})
+const noGroups=()=>({favs:[],dislikes:[],lists:[]})
+const publicSong=id=>/^a-[a-f0-9-]{36}$/.test(id)
+const info=({title,album,artist,genre,year,bpm})=>({title,artist,album,genre,year,bpm})
 const encode=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o))))
 
 export function diffGroups(old,next){
   const ops=[]
-  const before=new Set(old.favs),after=new Set(next.favs)
-  for(const id of before)if(!after.has(id))ops.push({type:'favorite',id,on:false})
-  for(const id of [...after].reverse())if(!before.has(id))ops.push({type:'favorite',id,on:true})
+  for(const [key,type] of [['favs','favorite'],['dislikes','dislike']]){
+    const before=new Set(old[key]),after=new Set(next[key])
+    for(const id of before)if(!after.has(id))ops.push({type,id,on:false})
+    for(const id of [...after].reverse())if(!before.has(id))ops.push({type,id,on:true})
+  }
   for(const l of old.lists)if(!next.lists.some(n=>l.id===n.id))ops.push({type:'delete',id:l.id})
   for(const l of next.lists){
     const prev=old.lists.find(n=>n.id===l.id)
@@ -40,28 +43,31 @@ export function diffGroups(old,next){
     const rename=prev?.name!==l.name
     const syncSamples=!!l.syncSamples&&!prev?.syncSamples
     const order=l.syncSamples&&[...(prev?.ids||[]).filter(id=>b.has(id)),...add].some((x,i)=>x!==l.ids[i])
-    if(add.length||drop.length||rename||syncSamples||order)ops.push({type:'list',id:l.id,name:l.name,rename,add,drop,
+    if(add.length||drop.length||rename||syncSamples||order)ops.push({type:'list',id:l.id,name:l.name,rename,add,drop,...(!prev&&l.publish?{publish:true}:{}),
       ...(l.syncSamples?{syncSamples:true}:{}),...(order?{order:l.ids}:{})})
   }
   return ops
 }
 export function mergeGroups(prefs,remote,shared,priorLists){
   const localIds=arr=>arr.filter(id=>!shared.has(id))
-  prefs.favs=unique([...remote.favs,...localIds(prefs.favs)])
+  for(const key of ['favs','dislikes']){
+    prefs[key]=unique([...(remote[key]||[]),...localIds(prefs[key]||[]).filter(id=>!publicSong(id))])
+  }
   const local=new Map(prefs.lists.map(l=>[l.id,l]))
   const fromCloud=remote.lists.map(l=>{
     const item=local.get(l.id)
     local.delete(l.id)
-    const extra=localIds(item?.ids||[]).filter(id=>!l.syncSamples||!/^o[0-8]$/.test(id))
+    const extra=localIds(item?.ids||[]).filter(id=>!publicSong(id)&&(!l.syncSamples||!/^o[0-8]$/.test(id)))
     return {...l,ids:unique([...l.ids,...extra])}
   })
   const others=[]
   for(const l of local.values()){
     const removed=priorLists.has(l.id)
-    const ids=localIds(l.ids).filter(id=>!removed||!l.syncSamples||!/^o[0-8]$/.test(id))
+    const ids=localIds(l.ids).filter(id=>!removed||(!publicSong(id)&&(!l.syncSamples||!/^o[0-8]$/.test(id))))
     if(removed&&!ids.length)continue
     const leftover={...l,ids}
     delete leftover.hasLink
+    delete leftover.published
     others.push(leftover)
   }
   prefs.lists=[...others,...fromCloud]
@@ -106,9 +112,9 @@ export class Cloud {
     this.onStatus()
   }
   current(){
-    const visible=ids=>ids.filter(id=>this.tracks.has(id))
-    return {favs:visible(this.prefs.favs),
-      lists:this.prefs.lists.map(l=>({...l,ids:l.ids.filter(id=>this.tracks.has(id)||l.syncSamples&&/^o[0-8]$/.test(id))})).filter(l=>l.ids.length||this.knownLists.has(l.id))}
+    const visible=ids=>(ids||[]).filter(id=>this.tracks.has(id)||publicSong(id))
+    return {favs:visible(this.prefs.favs),dislikes:visible(this.prefs.dislikes),
+      lists:this.prefs.lists.map(l=>({...l,ids:l.ids.filter(id=>this.tracks.has(id)||publicSong(id)||l.syncSamples&&/^o[0-8]$/.test(id))})).filter(l=>l.ids.length||this.knownLists.has(l.id))}
   }
   trackChanges(){
     if(!this.version)return

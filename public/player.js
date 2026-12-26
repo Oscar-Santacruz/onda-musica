@@ -1,4 +1,7 @@
-import {getAudio} from './library.js?v=11'
+import {bindTimeline,requestPlayback,listenKeys} from './audio-system.js?v=18'
+import {nextAllowed} from './directory.js?v=17'
+import {followAudio} from './playback-focus.js?v=14'
+import {getAudio} from './library.js?v=25'
 import {scoped} from './account.js?v=11'
 
 function randomOrder(ids){
@@ -10,7 +13,10 @@ function randomOrder(ids){
   return copy
 }
 export class Player{
-  constructor(element,lookup,notify){
+  constructor(element,lookup,notify,focus,storageKey='onda-player'){
+    this.storageKey=scoped(storageKey)
+    this.focus=focus
+    if(focus)followAudio(element,focus)
     this.audio=element
     this.lookup=lookup
     this.notify=notify
@@ -29,6 +35,7 @@ export class Player{
     this.objectURL=null
     this.loaded=''
     const a=element
+    bindTimeline(a)
     a.addEventListener('timeupdate',()=>{
       if(this.loaded!==this.id||a.readyState===0)return
       this.elapsed=a.currentTime||0
@@ -41,6 +48,7 @@ export class Player{
       notify('progress')
     })
     a.addEventListener('playing',()=>{
+      if(a.paused||a.ended)return
       this.wanted=true
       this.finished=''
       this.sessionState('playing')
@@ -56,32 +64,35 @@ export class Player{
       }
     })
     a.addEventListener('ended',()=>{
+      if(this.focus&&!this.focus.owns('audio'))return
+      this.focus?.release('audio')
       if(this.repeat===2){this.seek(0);this.play()}
       else this.next(true)
     })
     a.addEventListener('error',()=>{if(this.loaded)this.fail('No se pudo reproducir este audio.')})
     addEventListener('pagehide',()=>{if(this.playing)this.save()})
     document.addEventListener('visibilitychange',()=>{if(document.hidden&&this.playing)this.save()})
-    if('mediaSession' in navigator){
-      const actions={play:()=>this.play(),pause:()=>this.pause(),nexttrack:()=>{if(!this.nextOverride?.())this.next()},previoustrack:()=>this.previous(),
-        seekto:d=>this.seek(d.seekTime),seekbackward:d=>this.seek(this.elapsed-(d.seekOffset||10)),seekforward:d=>this.seek(this.elapsed+(d.seekOffset||10))}
-      for(const [key,action] of Object.entries(actions)){
-        try{navigator.mediaSession.setActionHandler(key,action)}catch{}
-      }
-    }
+    const output=()=>this.external?.()||this
+    listenKeys({play:()=>output().play(),pause:()=>output().pause(),
+      stop:()=>{const p=output();p.pause();p.seek(0)},
+      nexttrack:()=>{if(!this.nextOverride?.())output().next()},previoustrack:()=>output().previous(),
+      seekto:d=>{if(Number.isFinite(d.seekTime))output().seek(d.seekTime)},
+      seekbackward:d=>output().seek(output().elapsed-(d.seekOffset||10)),
+      seekforward:d=>output().seek(output().elapsed+(d.seekOffset||10))})
   }
   get id(){return this.queue[this.pos]}
   get track(){return this.lookup(this.id)}
   get duration(){return (this.loaded===this.id&&isFinite(this.audio.duration)&&this.audio.duration)||this.track?.duration||0}
   get playing(){return this.wanted||(!this.audio.paused&&!this.audio.ended)}
   save(){
+    if(this.focus?.superseded)return
     this.lastSave=Date.now()
     const {queue,base,pos,repeat,shuffle,volume,muted,elapsed}=this
-    try{localStorage.setItem(scoped('onda-player'),JSON.stringify({queue,base,pos,repeat,shuffle,volume,muted,elapsed}))}catch{}
+    try{localStorage.setItem(this.storageKey,JSON.stringify({queue,base,pos,repeat,shuffle,volume,muted,elapsed}))}catch{}
   }
   restore(ids){
     try{
-      const saved=JSON.parse(localStorage.getItem(scoped('onda-player')))
+      const saved=JSON.parse(localStorage.getItem(this.storageKey))
       if(saved?.queue?.length&&Array.isArray(saved.base))Object.assign(this,saved)
     }catch{}
     this.volumeTo(this.volume,this.muted)
@@ -116,6 +127,7 @@ export class Player{
     }
   }
   clearSource(){
+    this.audio.dispatchEvent?.(new Event('musica-change'))
     this.ticket++
     this.wanted=false
     this.loaded=''
@@ -128,14 +140,18 @@ export class Player{
     this.sessionState('none')
   }
   fail(message){
+    this.focus?.release('audio')
     this.wanted=false
     this.loaded=''
     this.notify('controls')
+    this.sessionState('none')
     this.notify('error',message)
   }
   async play(){
     const t=this.track
     if(!t)return this.notify('empty')
+    requestPlayback()
+    this.focus?.arm('audio')
     const ticket=++this.ticket
     this.wanted=true
     this.notify('controls')
@@ -156,6 +172,7 @@ export class Player{
       await this.audio.play()
     }catch(e){
       if(ticket!==this.ticket)return
+      this.focus?.release('audio')
       if(e.name==='NotAllowedError'){
         this.wanted=false
         this.notify('controls')
@@ -165,9 +182,12 @@ export class Player{
     }
   }
   pause(){
+    this.focus?.release('audio')
+    if(this.loaded===this.id&&this.audio.readyState&&!this.audio.ended)this.elapsed=this.audio.currentTime||0
     this.ticket++
     this.wanted=false
     this.audio.pause()
+    this.sessionState('paused')
     this.notify('controls')
     this.save()
   }
@@ -189,8 +209,9 @@ export class Player{
   }
   next(auto=false){
     if(!this.queue.length)return
-    if(this.pos+1<this.queue.length)this.jump(this.pos+1)
-    else if(!auto||this.repeat===1)this.jump(0)
+    const next=nextAllowed(this.queue,this.pos,this.dislikes?.()||[],!auto||this.repeat===1)
+    if(next>=0)this.jump(next)
+    else if(!auto)this.pause()
     else{
       this.jump(0,false)
       this.finished=crypto.randomUUID()
@@ -202,6 +223,7 @@ export class Player{
     else if(this.queue.length)this.jump((this.pos+this.queue.length-1)%this.queue.length)
   }
   seek(t){
+    if(!Number.isFinite(t))return
     this.elapsed=Math.max(0,Math.min(t,this.duration))
     if(this.loaded===this.id&&this.audio.readyState>0)this.audio.currentTime=this.elapsed
     this.notify('progress')

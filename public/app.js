@@ -1,24 +1,40 @@
+import {acousticPanel} from './acoustic-panel.js?v=28'
+import {acousticSamples} from './acoustic-samples.js?v=26'
+import {personalMusic} from './personal.js?v=30'
+import {simpleStart,isSimple} from './easy.js?v=30'
+import {createStats} from './stats.js?v=25'
+import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
+import {loadDirectory,readPublicTracks,rate,needsCatalog} from './directory.js?v=30'
+import {danceStyle,dances,dancePreview,danceClip} from './puppies.js?v=14'
+import {playbackFocus,followYouTube} from './playback-focus.js?v=14'
 import {demoLists} from './demo-lists.js?v=13'
 import {profile,scoped,accountLink,watchSession} from './account.js?v=11'
-import {partyStudio} from './party.js?v=11'
-import {musicStudio,studioStrip} from './studio.js?v=11'
-import {shareLinks} from './sharing.js?v=13'
-import {icon} from './icons.js?v=12'
+import {partyStudio,playerQR} from './party.js?v=11'
+import {musicStudio,studioStrip} from './studio.js?v=26'
+import {shareLinks} from './sharing.js?v=25'
+import {icon} from './icons.js?v=24'
+import {miniPlayer} from './mini.js?v=24'
+import {openPortable,openAccess,installPrompt} from './portable.js?v=23'
+import {savedMusic,prepareOffline} from './saved.js?v=25'
 import {LinkedLists,mediaIDs,mediaKey,accountList,isVideo,linkName,urlsFor,videoTitle} from './youtube.js?v=6'
-import {Cloud,combineTracks,request} from './cloud.js?v=13'
+import {Cloud,combineTracks,request} from './cloud.js?v=25'
+import {reviewCorrections} from './corrections.js?v=11'
+import {reviewContribution} from './contribute-all.js?v=16'
 import {preflight,MetadataError} from './metadata.js?v=10'
-import {importFolder} from './batch.js?v=11'
+import {importFolder} from './batch.js?v=25'
 import {clean,filterSongs,searchMusic,matchesLink} from './search.js?v=9'
-import {samples} from './samples.js'
-import {Player} from './player.js?v=11'
-import {catalog,suggest,genreOptions} from './discover.js?v=9'
+import {samples as originalSamples} from './samples.js'
+const samples=originalSamples.map(t=>({...t,acoustic:acousticSamples[t.id]}))
+import {Player} from './player.js?v=25'
+import {catalog,suggest,genreOptions} from './discover.js?v=14'
 import {musicLink,readRoute} from './links.js?v=9'
-import {openMixer} from './mixer.js?v=11'
+import {openMixer} from './mixer.js?v=26'
 import {requestBoard} from './requests.js?v=11'
-import {deviceControls} from './devices.js?v=11'
-import * as library from './library.js?v=11'
+import {deviceControls} from './devices.js?v=24'
+import * as library from './library.js?v=25'
 
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+installPrompt()
 const content=$('#content'), dialog=$('#dialog'), query=$('#query'), menu=$('#menu')
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const clock=s=>`${Math.floor((s||0)/60)}:${String(Math.floor((s||0)%60)).padStart(2,'0')}`
@@ -33,15 +49,21 @@ const cmd=(action,id='')=>`data-action="${action}" data-id="${esc(id)}"`
 const ib=(action,label,glyph,id='',cls='ico',sz=20,fill=false)=>`<button ${cmd(action,id)} class="${cls}" title="${esc(label)}" aria-label="${esc(label)}">${icon(glyph,sz,fill)}</button>`
 const btn=(action,text,glyph='',id='',cls='')=>`<button class="btn ${cls}" ${cmd(action,id)}>${glyph?icon(glyph,18):''}${esc(text)}</button>`
 const option=(action,text,glyph,id='',cls='')=>`<button class="option ${cls}" ${cmd(action,id)}>${icon(glyph,19)}${esc(text)}</button>`
-const prefs={dogs:'sometimes',dogStyle:'puppy',favs:[],recents:[],lists:[],demo:true,profile:'Mi perfil',sort:'added'}
+const prefs={dogs:'sometimes',dogStyle:'rotate',favs:[],dislikes:[],recents:[],lists:[],demo:true,profile:'Mi perfil',sort:'added'}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem(scoped('onda-library')))||{})}catch{}
-if(!samples.length)prefs.demo=false
+prefs.dogStyle=danceStyle(prefs.dogStyle)
+if(!Array.isArray(prefs.dislikes))prefs.dislikes=[]
+const publisher=document.body.dataset.catalog==='publisher'
+let directory=[],catalogError=false,catalogBusy=false,catalogReadAt=0,publicIds=[]
+// The entry page can play the listed tracks directly. Deep links and all
+// advanced tools continue to use the full, classified catalogue.
+let compactDirectory=!location.search
 const guest=document.body.dataset.session==='guest'
 const accountName=document.body.dataset.accountName||''
 const cloud=new Cloud(prefs,syncIndicator)
 function signInLink(youtube=false,where=''){
   if(where.startsWith('/?'))return `<a class="sign-in" target="_top" href="${esc(accountLink(document.body.dataset.login,where))}">Iniciar sesión con ChatGPT</a>`
-  const url=where==='requests'?document.body.dataset.requestsLogin:where==='devices'?document.body.dataset.devicesLogin:where==='zip'?document.body.dataset.zipLogin:
+  const url=where==='requests'?document.body.dataset.requestsLogin:where==='devices'?document.body.dataset.devicesLogin:where==='zip'?document.body.dataset.zipLogin:where==='alias'?document.body.dataset.aliasLogin:where==='correction'?document.body.dataset.correctionLogin:
     where==='pc'?document.body.dataset.pcLogin:where==='community'?document.body.dataset.feedLogin:where==='bulk'?document.body.dataset.bulkLogin:youtube?document.body.dataset.ytLogin:document.body.dataset.login
   return `<a class="sign-in" target="_top" href="${esc(url)}">Iniciar sesión con ChatGPT</a>`
 }
@@ -66,37 +88,68 @@ let userTracks=[], avail=[], byId=new Map(), scopes={}, groups=[], heroes=[], da
 const sharedCache=new Map()
 const get=id=>byId.get(id)||sharedCache.get(id)
 const playable=()=>[...avail,...localPlayer.queue.filter(id=>sharedCache.has(id)||previewDemos&&!prefs.demo&&get(id)?.demo)]
+let videoFocus
+const focus=playbackFocus(kind=>{
+  if(kind==='mix'){releaseMixer?.interrupt();return}
+  if(kind==='youtube'){videoFocus?.pause();return}
+  const wasPlaying=localPlayer.playing
+  localPlayer.pause()
+  if(!player.remote){
+    dj.silence()
+    if(party.active)party.disarm()
+    if(wasPlaying)toast('Pausado. La música sigue en otra pestaña.')
+  }
+})
 const localPlayer=new Player($('#audio'),get,(type,value)=>{
   remotes.localEvent(type)
-  if(player===localPlayer)signal(type,value)
-})
-let player=localPlayer
-const canSend=id=>!!(get(id)?.cloud||get(id)?.demo)
+  if(!player.remote)signal(type,value)
+},focus)
+let player=localPlayer,mini
+localPlayer.external=()=>player
+const canSend=id=>!!(get(id)?.cloud||get(id)?.demo||get(id)?.publicCopy)
 const remotes=deviceControls({player:localPlayer,get,notify:signal,esc,clock,icon,toast,openModal,top,dialog,canSend,
   change:next=>{player=next;if(dataReady){signal('track');syncVolume();syncControls()}},
   available:async(id,queue=[])=>{
     const ids=[id,...(queue||[])]
     if(ids.some(t=>t?.[0]==='m'&&!canSend(t)))await refreshAccount(true)
+    if(ids.some(t=>t?.startsWith('a-')&&!canSend(t)))await loadPublic()
     if(ids.some(t=>/^o[0-8]$/.test(t)&&!canSend(t)))revealSamples()
     return [...byId.keys()].filter(canSend)
   }
 })
+if(!guest)player=remotes.player
+mini=miniPlayer({output:()=>player,icon,clock,coverURL,artHue,
+  isFavorite:id=>prefs.favs.includes(id),
+  action:action=>act({dataset:{action,id:action==='favorite'?player.id:''}}),
+  visibility:value=>remotes.setMini(value),
+  artFallback:()=>player.playing&&!reduced.matches&&danceClip(danceNumber,prefs.dogStyle,prefs.dogs)
+})
+function openMini(){
+  if(dialog.open)dialog.close()
+  mini.open()
+}
 function devicesDialog(track=''){
-  if(guest)return openModal('devices',top('Dispositivos')+'<p>Iniciá sesión con la misma cuenta en los dos equipos para usar el control remoto.</p>'+signInLink(false,'devices'))
-  remotes.show(track)
+  if(modal==='devices'&&dialog.open&&!track){dialog.close();return}
+  remotes.show(track,guest?signInLink(false,'devices'):'')
 }
 const lists=()=>[...prefs.lists,...(prefs.demo?demoLists:[])]
 const findList=id=>lists().find(l=>l.id===id)||(previewDemos?demoLists.find(l=>l.id===id):undefined)
+const published=()=>publicIds.slice()
 const visible=ids=>ids.filter(id=>byId.has(id))
 function refreshTracks(){
   userTracks=combineTracks(localTracks,cloud.tracks)
   syncIndicator()
-  const tracks=catalog([...userTracks,...(prefs.demo?samples:[])])
+  const mine=new Set(userTracks.filter(t=>t.cloud&&t.catalogCode).map(t=>t.catalogCode))
+  const raw=[...userTracks,...directory.filter(t=>t.cloud?!cloud.version:!mine.has(t.catalogCode)),...(prefs.demo?samples:[])]
+  const tracks=compactDirectory?raw:catalog(raw)
   byId=new Map(tracks.map(t=>[t.id,t]))
+  publicIds=tracks.filter(t=>t.catalogCode&&(t.publicCopy||publisher&&t.cloud))
+    .sort((a,b)=>b.added-a.added).map(t=>t.id)
   avail=[...byId.keys()]
   if(previewDemos)revealSamples()
 }
 function toast(msg){
+  mini?.message(msg)
   const el=$('#toast')
   clearTimeout(toastTimer)
   el.textContent=msg
@@ -117,9 +170,12 @@ function coverURL(t){
   coverCache.set(t.id,{source:t.cover,url})
   return url
 }
-function art(t,cls=''){
-  if(t?.cover)return `<span class="art ${cls}"><img alt="" loading="lazy" draggable="false" src="${esc(coverURL(t))}"></span>`
-  const hue=[...(t?.album==='Sin álbum'?t?.title:t?.album)||t?.name||'Música'].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,0)
+function artHue(t){
+  return [...(t?.album==='Sin álbum'?t?.title:t?.album)||t?.name||'Música'].reduce((a,c)=>(a*31+c.charCodeAt(0))%360,0)
+}
+function art(t,cls='',defer=false){
+  if(t?.cover)return `<span class="art ${cls}"><img alt="" loading="lazy" decoding="async" draggable="false" ${defer?'fetchpriority="low" data-cover':'src'}="${esc(coverURL(t))}"></span>`
+  const hue=artHue(t)
   return `<span class="art placeholder ${cls}" style="--h:${hue}">${t?.title?'<span class="vinyl"></span>':icon('list','46%')}</span>`
 }
 const meta=t=>`<span class="meta"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></span>`
@@ -130,8 +186,8 @@ function heart(id){
   return ib('favorite',on?'Quitar de favoritos':'Agregar a favoritos','heart',id,'ico heart'+(on?' on':''),19,on)
 }
 function nav(){
-  const tabs=[['home','Inicio','home'],['library','Mi biblioteca','library'],['favorites','Favoritos','heart'],['community','Comunidad','community'],['recent','Recientes','history']]
-  const current=view.page==='suggestion'?'lists':view.page==='requests'?'community':['group','hero'].includes(view.page)?'library':view.page==='playlist'?'lists':view.page
+  const tabs=[['home','Inicio','home'],['library','Mi biblioteca','library'],['favorites','Favoritos','heart'],['community','Comunidad','community'],['recent','Recientes','history'],['stats','Estadísticas','stats'],['motor','Motor de sonido','wave']]
+  const current=view.page==='directory'?'library':view.page==='suggestion'?'lists':view.page==='requests'?'community':['group','hero'].includes(view.page)?'library':view.page==='playlist'?'lists':view.page
   function entry([id,name,g],mobile){
     const active=id===current
     return `<button class="nav-item ${mobile?'':'nav'} ${active?'active':''}" ${cmd(id)} ${active?'aria-current="page"':''}>${icon(g,mobile?21:22,active&&['home','favorites'].includes(id))}${mobile&&id==='library'?'Biblioteca':name}</button>`
@@ -146,10 +202,20 @@ function nav(){
 function go(page,key='',tab='',replace=false){
   view={page,key,tab}
   if(page!=='search')endSearch()
-  if(page==='home')slide=0
-  const target=['playlist','track','suggestion','shared'].includes(page)?musicLink(location.origin,page,key):
+  if(page==='home'){
+    slide=0
+    if(tab==='full')personal.refresh()
+    else {personal.browse();if(!compactDirectory)refreshDirectoryIfStale()}
+  }
+  if(page==='taste')personal.refresh(true)
+  if(page==='motor')motor.select(key)
+  if(page==='lists')personal.browse(false,true)
+  if(page==='radio'||page==='djia')personal.refresh()
+  if(page==='directory')refreshDirectoryIfStale()
+  const target=page==='home'&&tab==='full'?'/?completa=1':page==='easy-list'?'/?lista='+encodeURIComponent(key):
+    page==='stats'?'/?estadisticas=1'+analytics.audienceQuery+(key?'&tema='+encodeURIComponent(key):''):['playlist','track','suggestion','shared'].includes(page)?musicLink(location.origin,page,key):
     page==='party'&&key?'/?jam='+encodeURIComponent(key):page==='radio'&&key?'/?radio='+encodeURIComponent(key):
-    page==='library'&&tab==='category'?'/?generos=1':({party:'/?fiesta=1',djia:'/?djia=1',radio:'/?radio=1',requests:'/?pedidos=1',lists:'/?listas=1',community:'/?comunidad=1'}[page]||'/')
+    page==='library'&&tab==='category'?'/?generos=1':({motor:'/?motor=1',taste:'/?gustos=1',directory:'/?catalogo=1',party:'/?fiesta=1',djia:'/?djia=1',radio:'/?radio=1',requests:'/?pedidos=1',lists:'/?listas=1',community:'/?comunidad=1'}[page]||'/')
   history[replace?'replaceState':'pushState']({onda:view},'',target)
   render()
   window.scrollTo(0,0)
@@ -168,6 +234,11 @@ function clearSearch(){
   render()
 }
 function searchUI(){
+  if(isSimple(view)){
+    const input=$('#eh-search')
+    if(input){input.focus();return}
+    go('home','','full')
+  }
   $('header').classList.add('searching')
   $('#clear-search').hidden=false
   $('kbd').hidden=true
@@ -176,9 +247,9 @@ function searchUI(){
 function librarySearch(q){
   return searchMusic(avail,q,get,{
     savedVideo:linked.items.some(item=>isVideo(item.id)&&matchesLink(item.name,q)),
-    pending:!libraryLoaded,
+    pending:!libraryLoaded||catalogBusy,
     offline:navigator.onLine===false,
-    unavailable:!guest&&(!cloud.version||!cloud.active)
+    unavailable:catalogError||!guest&&(!cloud.version||!cloud.active)
   })
 }
 function searchOption(result,term){
@@ -222,7 +293,9 @@ function buildHeroes(){
   const first={name:own?'Mi colección':'Hora dorada',label:own?'Tu biblioteca':'Mix destacado',ids:own?userTracks.map(t=>t.id):avail,art:'img/sunset.webp',demo:!own}
   const others=lists().filter(l=>visible(l.ids).length).slice(0,2).map(l=>({...l,ids:visible(l.ids),label:'Playlist',art:coverURL(get(visible(l.ids)[0]))||'img/sunset.webp'}))
   if(others.length<2&&visible(prefs.favs).length)others.push({name:'Favoritos',ids:visible(prefs.favs),label:'Tu selección',art:coverURL(get(visible(prefs.favs)[0]))||'img/sunset.webp'})
-  heroes=[first,...others]
+  const open=published()
+  const directoryHero={name:'Catálogo público',label:'Música para todos',ids:open,art:'img/sunset.webp',directory:true}
+  heroes=open.length?(own?[first,directoryHero,...others.slice(0,1)]:[directoryHero,...others]):[first,...others]
   if(slide>=heroes.length)slide=0
 }
 function hero(){
@@ -252,11 +325,11 @@ function rows(ids,limit=rowLimit){
   return `<div class="list"><div class="columns"><span class="num">#</span><span>Título</span><span>Álbum</span><span></span><span class="head-icon" title="Duración">${icon('clock',16)}</span><span></span></div>
     ${ids.slice(0,limit).map((id,i)=>{
       const t=get(id),tag=`${cmd('song',id)} data-scope="table"`
-      return `<div class="row" data-track="${id}">
+      return `<div class="row${prefs.dislikes.includes(id)?' disliked':''}" data-track="${id}">
         <button class="num" ${tag} aria-label="Reproducir ${esc(t.title)}"><span class="index">${i+1}</span><i class="hover-icon">${icon('play',16)}</i></button>
         <button class="info" ${tag}>${art(t)}${meta(t)}${locationIcon(t)}</button>
         ${t.community?`<span class="album clip">${esc(t.album)}</span>`:`<button class="album clip" ${cmd('album',id)}>${esc(t.album)}</button>`}
-        ${heart(id)}<span class="dur">${clock(t.duration)}</span>${ib('more','Opciones de '+t.title,'dots',id)}
+        ${view.page==='favorites'&&view.tab==='less'?lessButton(id):heart(id)}<span class="dur">${clock(t.duration)}</span>${ib('more','Opciones de '+t.title,'dots',id)}
       </div>`
     }).join('')}</div>${view.page!=='home'&&ids.length>limit?'<button class="btn show-more" data-action="more-rows">Mostrar más canciones</button>':''}`
 }
@@ -456,11 +529,13 @@ function openYouTube(id,preview){
   const name=item?.name||preview?.name||linkName(id)
   const status=item?(item.local?'En este dispositivo':'En tu cuenta'):'Sin guardar'
   const external=(url,text)=>`<a class="btn" rel="noopener noreferrer" href="${esc(url)}" target="_blank">${text}</a>`
-  if(player.playing)player.pause()
+  if(localPlayer.playing)localPlayer.pause()
+  const watchURL=new URL(embed)
+  watchURL.searchParams.set('enablejsapi','1')
   openModal('yt-player',`<div class="dialog-top">
     <div class="yt-title">${icon('yt',32)}<div class="meta"><b dir="auto">${esc(name)}</b><span id="yt-status">${video?'Video':'Playlist'} · ${status}</span></div></div>
     ${ib('close','Cerrar','close')}</div>
-    ${direct?'':`<div class="yt-frame-wrap"><iframe title="YouTube · ${esc(name)}" referrerpolicy="strict-origin-when-cross-origin" src="${esc(embed)}" allow="encrypted-media; fullscreen; autoplay; picture-in-picture; accelerometer; gyroscope; web-share" allowfullscreen></iframe></div>`}
+    ${direct?'':`<div class="yt-frame-wrap"><iframe id="musica-youtube" title="YouTube · ${esc(name)}" referrerpolicy="strict-origin-when-cross-origin" src="${esc(watchURL.href)}" allow="encrypted-media; fullscreen; autoplay; picture-in-picture; accelerometer; gyroscope; web-share" allowfullscreen></iframe></div>`}
     ${item?'':`<form id="yt-bookmark" data-key="${esc(id)}">
       <input class="field" name="name" aria-label="Nombre para tu biblioteca" placeholder="${video?'Título del video':'Nombre de la playlist'}" maxlength="80" autocomplete="off" value="${esc(preview.name)}">
       <button class="btn primary" type="submit">${icon('plus',18)}Guardar</button>
@@ -482,8 +557,10 @@ function openYouTube(id,preview){
   })
   const frame=dialog.querySelector('iframe')
   if(frame){
+    videoFocus=followYouTube(frame,focus)
     const fallback=()=>{
       if(!frame.isConnected)return
+      videoFocus?.close();videoFocus=null
       frame.parentElement.remove()
       $('#yt-support').textContent='No se pudo cargar el reproductor. Abrí el enlace directamente en YouTube.'
     }
@@ -541,7 +618,7 @@ function removeYouTube(id){
     }catch(e){toast(e.message)}
   })
 }
-const recommendations=()=>suggest([...byId.values()],prefs.favs,prefs.recents)
+const recommendations=()=>suggest([...byId.values()],prefs.favs,prefs.recents,prefs.dislikes)
 const matchedList=ids=>prefs.lists.find(l=>l.ids.length===ids.length&&l.ids.every((id,i)=>id===ids[i]))
 function suggestions(compact=false){
   const picks=recommendations()
@@ -558,7 +635,7 @@ function savePick(key,share=false){
   const same=matchedList(item.ids)
   const id=same?.id||'p'+Date.now()
   if(!same){
-    prefs.lists.unshift({id,name:item.name,ids:item.ids})
+    prefs.lists.unshift({id,publish:!guest,syncSamples:!guest,name:item.name,ids:item.ids})
     save()
   }
   go('playlist',id)
@@ -567,17 +644,19 @@ function savePick(key,share=false){
 }
 function home(){
   const back=party.active?btn('party','Volver a la Jam · '+party.name,'jam','','back-live'):dj.active?btn(dj.active,dj.active==='radio'?'Volver a la radio en vivo':'Volver al DJ con IA','wave',dj.active==='radio'?dj.seed:'','back-live'):''
+  if(!avail.length&&catalogBusy)return '<p class="feed-notice" role="status">Cargando catálogo público…</p>'
   if(!avail.length)return back+studioStrip(icon)+btn('mixer','Mesa DJ','wave','','mix-open')+linkedSection('home')+(linked.items.length?'':empty('Tu música empieza acá','Elegí tus archivos MP3 o arrastralos sobre esta ventana.'))
   scopes.hero=heroes[slide].ids
-  scopes.rail=[...new Set([...visible(prefs.recents),...visible(prefs.favs),...avail])].slice(0,24)
-  const ordered=userTracks.length?avail:[...avail.slice(6),...avail.slice(0,6)]
-  return `${hero()}${back}${studioStrip(icon)}${suggestions(true)}${linkedSection('home')}
-  <section class="home-block">
+  const disliked=new Set(prefs.dislikes)
+  scopes.rail=[...new Set([...visible(prefs.recents),...visible(prefs.favs),...avail])].filter(id=>!disliked.has(id)).slice(0,24)
+  const ordered=userTracks.length||directory.length?avail:[...avail.slice(6),...avail.slice(0,6)]
+  return `${hero()}${back}${studioStrip(icon)}${personal.section(scopes,true)}${suggestions(true)}${linkedSection('home')}
+  ${scopes.rail.length?`<section class="home-block">
     <div class="head-row"><h2>En rotación</h2><div class="actions rail-actions">
       ${ib('rail','Anteriores','left','-1','circle',17)}${ib('rail','Siguientes','right','1','circle',17)}
     </div></div>
     <div class="rail">${scopes.rail.map(card).join('')}</div>
-  </section>
+  </section>`:''}
   <section class="home-block latest">
     <div class="head-row"><h2>Agregadas recientemente</h2><button class="text-btn" ${cmd('library')}>Ver todo</button></div>
     ${rows(ordered,6)}
@@ -604,10 +683,22 @@ function collection(){
   let title='Mi biblioteca',ids=[...avail],subtitle='',list,extra='',nothing='',section='',controls=''
   switch(page){
     case 'djia':case 'radio':case 'party':return '<div class="studio" id="studio"></div>'
+    case 'motor':return motor.view(scopes)
+    case 'taste':return personal.section(scopes)
+    case 'stats':return '<section class="insight" id="stats" aria-label="Estadísticas de Música"></section>'
     case 'requests':return board.page()
     case 'community':return feedPage()
+    case 'directory':{
+      title='Catálogo público'
+      ids=published()
+      section='<p class="minor">Escuchá hasta 24 horas como invitado. Después, iniciá sesión para seguir.</p>'
+      extra=btn('share-directory','Copiar enlace','link')+ib('refresh-directory','Actualizar catálogo','refresh','','circle')
+      nothing=catalogBusy||publisher&&!libraryLoaded?'<p role="status">Cargando catálogo…</p>':catalogError?empty('No se pudo cargar el catálogo','Revisá tu conexión.','globe','refresh-directory','Reintentar'):empty('Catálogo vacío','Todavía no hay canciones públicas.','globe','home','Volver al inicio')
+      break
+    }
     case 'library':
-      section=`<div class="tabs">${[['','Canciones'],['category','Géneros'],['artist','Artistas'],['album','Álbumes']].map(([k,n])=>btn('tab',n,'',k,(tab||'')===k?'active':'')).join('')}${btn('recent','Recientes','history','','mobile-recent')}</div>`
+      if(!guest)ids=ids.filter(id=>!get(id)?.publicCopy)
+      section=`<div class="tabs">${published().length?btn('directory','Catálogo público','globe'):''}${[['','Canciones'],['category','Géneros'],['artist','Artistas'],['album','Álbumes']].map(([k,n])=>btn('tab',n,'',k,(tab||'')===k?'active':'')).join('')}${btn('recent','Recientes','history','','mobile-recent')}</div>`
       if(tab==='category'&&ids.length){
         const categories=getGroups(ids,tab).sort((a,b)=>b.ids.length-a.ids.length)
         groups=categories
@@ -619,6 +710,14 @@ function collection(){
       }
       break
     case 'favorites':
+      section=`<div class="tabs taste-tabs">${btn('favorites','Me gusta','heart','',tab==='less'?'':'active')}${btn('less-list','No me gusta','less','',tab==='less'?'active':'')}</div>`
+      if(tab==='less'){
+        title='No me gusta'
+        if(prefs.dislikes.some(id=>/^o[0-8]$/.test(id)))revealSamples()
+        ids=visible(prefs.dislikes)
+        section+='<p class="minor taste-hint">El DJ, la radio y las sugerencias omiten estos temas. Tocá el signo menos para volver a recomendarlos.</p>'
+        return `<div class="page-head"><h1>${title}</h1>${section}</div>`+(ids.length?rows(ids):empty('Sin canciones marcadas','Elegí «Menos de esta» en el menú de una canción o en el reproductor.','less','library','Ver biblioteca'))
+      }
       title='Favoritos';ids=visible(prefs.favs)
       nothing=empty('Todavía no hay favoritos','Marcá el corazón de una canción para guardarla acá.','heart','library','Ver biblioteca')
       break
@@ -628,7 +727,7 @@ function collection(){
       nothing=empty('Historial vacío','Acá vas a encontrar las últimas canciones que escuchaste.','history','library','Ver biblioteca')
       break
     case 'lists':
-      return `<section class="page-head"><div class="head-row"><h1>Mis playlists</h1>${btn('create','Crear','plus','','primary')}</div></section>`+suggestions()+linkedSection('lists')+(lists().length?`<section class="mp3-lists"><h2>Playlists de MP3</h2>${tiles(lists(),page)}</section>`:'')
+      return `<section class="page-head"><div class="head-row"><h1>Playlists</h1>${btn('create','Crear','plus','','primary')}</div>${!guest?'<p>Las playlists nuevas se publican al sincronizar los temas del catálogo. Podés ocultarlas desactivando su enlace.</p>':''}</section>`+personal.gallery()+suggestions()+linkedSection('lists')+(lists().length?`<section class="mp3-lists"><h2>Mis playlists de MP3</h2>${tiles(lists(),page)}</section>`:'')
     case 'track':case 'shared':{
       const id=page==='shared'?'c-'+key:key
       const t=get(id)
@@ -643,8 +742,8 @@ function collection(){
       if(!item)return empty('La selección cambió','Actualizá tus recomendaciones desde Playlists.','list','lists','Ver playlists')
       title=item.name;ids=item.ids;subtitle='Sugerida · '+item.reason
       const saved=matchedList(ids)
-      extra=btn('save-pick',saved?'Ver guardada':'Guardar playlist',saved?'check':'plus',key)
-        +(guest?'':btn('share-pick',saved?'Compartir playlist':'Guardar y compartir','share',key))
+      extra=btn('save-pick',saved?'Ver guardada':guest?'Guardar playlist':'Guardar playlist pública',saved?'check':'plus',key)
+        +(guest?'':btn('share-pick',saved?'Compartir playlist':'Publicar y compartir','share',key))
         +ib('copy-suggestion','Copiar enlace privado de selección','link',key,'circle')
       break
     }
@@ -653,8 +752,9 @@ function collection(){
       if(!list)return missingRoute('playlist',key)
       if(list.ids.some(id=>/^o[0-8]$/.test(id)))revealSamples()
       title=list.name;ids=visible(list.ids)
-      if(list.hasLink)subtitle='Playlist · Enlace activo'
-      if(!list.demo)extra=`${ib('pick','Agregar canciones','add',key,'circle')}${ib('manage','Editar playlist','dots',key,'circle')}`
+      if(list.published)subtitle='Playlist pública'
+      else if(list.hasLink)subtitle='Playlist · Enlace activo'
+      if(!list.demo)extra=`${ib('pick','Agregar canciones','add',key,'circle')}${ib('manage','Editar playlist','dots',key,'circle')}${!guest?ib('downloads','Guardar en este dispositivo','download',key,'circle'):''}`
       else subtitle='Playlist de muestra'
       extra+=btn('copy-playlist',list.hasLink?'Copiar o desactivar enlace':'Copiar enlace para compartir','link',key)
       nothing=empty('Playlist vacía','Agregá canciones de tu biblioteca.','list',avail.length?'pick':'import',avail.length?'Agregar canciones':'Importar MP3')
@@ -695,12 +795,24 @@ function render(keep=false){
   if(!keep)rowLimit=120
   const scroll=keep?$('.rail')?.scrollLeft:0
   menu.hidden=true
-  nav();buildHeroes()
+  const simple=isSimple(view)
+  if(!simple&&compactDirectory){
+    loadPublic()
+    refreshTracks()
+  }
+  const focusInfo=keep&&simple?easy.focusInfo():null
+  document.body.classList.toggle('easy-mode',simple)
+  if(!simple){easy.unmount();nav();buildHeroes()}
   scopes={}
   refreshLogin()
   if(view.page!=='party')party.unmount()
-  content.innerHTML=view.page==='home'?home():collection()
-  if(view.page==='party')party.mount($('#studio'),view.key||'')
+  content.innerHTML=simple?easy.view({page:view.page,key:view.key,state:personal.publicLists(),scopes,
+    tracks:byId.values(),samples,ready:dataReady,loading:catalogBusy||!libraryLoaded}):
+    view.page==='home'?btn('home','Volver a las listas públicas','left','','eh-return')+home():collection()
+  if(simple)easy.bind(focusInfo)
+  else if(view.page==='motor')motor.bind()
+  else if(view.page==='stats')analytics.mount($('#stats'),view.key)
+  else if(view.page==='party')party.mount($('#studio'),view.key||'')
   else if(['radio','djia'].includes(view.page))dj.mount($('#studio'),view.page,view.key||'')
   const rail=$('.rail')
   if(rail){
@@ -723,6 +835,8 @@ function updateButton(b,label,glyph,sz){
   b.innerHTML=icon(glyph,sz)
 }
 function syncProgress(){
+  mini?.progress()
+  if(modal==='portable')travelPlayer?.refresh(true)
   const t=player.elapsed, d=player.duration
   for(const el of all('.seek')){
     el.value=d?Math.round(t/d*1000):0
@@ -734,6 +848,7 @@ function syncProgress(){
   }
 }
 function syncVolume(){
+  mini?.volume()
   const range=$('#volume'),level=player.muted?0:player.volume
   range.value=level
   range.style.setProperty('--pc',level*100+'%')
@@ -741,34 +856,56 @@ function syncVolume(){
   updateButton($('[data-action=mute]'),player.muted?'Activar sonido':'Silenciar',player.muted?'muted':'volume',20)
 }
 function current(){
+  mini?.sync()
   const t=player.track
-  $('#current').innerHTML=t?`<button ${cmd('expand')} aria-label="Ampliar ${esc(t.title)}">${art(t)}${meta(t)}</button>${heart(t.id)}`:`<button ${cmd('import')}>${art()}${meta({title:'Sin canciones',artist:'Importar MP3'})}</button>`
+  $('#current').innerHTML=t?`<button ${cmd('expand')} aria-label="Ampliar ${esc(t.title)}">${art(t)}${meta(t)}</button>${lessButton(t.id)}${heart(t.id)}`:`<button ${cmd('import')}>${art()}${meta({title:'Sin canciones',artist:'Importar MP3'})}</button>`
   document.title=t&&player.playing?t.title+' · '+t.artist+' — Música':'Música'
 }
+function selection(name){
+  const hidden=new Set(prefs.dislikes)
+  return (scopes[name]||[]).filter(id=>!hidden.has(id))
+}
 function isContext(name){
-  const ids=scopes[name]||[]
-  return !!ids.length&&ids.length===player.base.length&&ids.every((id,i)=>id===player.base[i])
+  const matches=ids=>!!ids.length&&ids.length===player.base.length&&ids.every((id,i)=>id===player.base[i])
+  return matches(scopes[name]||[])||!!prefs.dislikes.length&&matches(selection(name))
+}
+function playSelection(name,shuffle){
+  if(!shuffle&&isContext(name)&&(player.playing||!prefs.dislikes.includes(player.id)))return player.toggle()
+  const ids=selection(name)
+  if(!ids.length)return toast('Todos estos temas están en No me gusta. Podés elegir uno directamente.')
+  if(!player.remote){tasteQueue=name==='taste'?ids:null;tap=null}
+  player.start(ids,null,shuffle)
 }
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let danceTrack='',danceNumber=-1
+function dogPreview(style){
+  if(reduced.matches)return ''
+  return dancePreview(style).map(src=>`<img src="${src}" width="48" height="48" alt="">`).join('')
+}
 function syncDog(){
-  const visible=player.playing&&!player.audio.paused&&danceTrack===player.id&&!reduced.matches&&
-    (prefs.dogs==='always'||prefs.dogs==='sometimes'&&danceNumber%3===0)
-  const index=prefs.dogStyle==='cartoon'?(prefs.dogs==='always'?danceNumber:Math.floor(danceNumber/3))%3:'puppy'
-  for(const art of all('#current .art, .full-content>.art')){
+  const visible=player.playing&&!player.audio.paused&&danceTrack===player.id&&!reduced.matches
+  const src=visible?danceClip(danceNumber,prefs.dogStyle,prefs.dogs):''
+  for(const art of all('#current .art, .full-content>.art, .card .art')){
     const existing=art.querySelector('.dancing-pup')
-    if(!visible){existing?.remove();continue}
-    if(existing?.dataset.index===String(index))continue
+    const card=art.closest('.card')
+    if(!src||(card&&!card.classList.contains('is-playing'))){existing?.remove();continue}
+    if(existing?.getAttribute('src')===src)continue
     existing?.remove()
-    const dog=new Image()
-    dog.alt='';dog.className='dancing-pup';dog.dataset.index=index
-    dog.src=index==='puppy'?'img/cachorro.gif':'img/perrito-'+index+'.gif'
+    const dog=document.createElement('img')
+    dog.alt='';dog.className='dancing-pup';dog.dataset.style=prefs.dogStyle
+    dog.decoding='async';dog.src=src
     art.append(dog)
   }
 }
-reduced.addEventListener?.('change',syncDog)
-function syncControls(){
+reduced.addEventListener?.('change',()=>{
   syncDog()
+  const select=$('.dancing select')
+  if(select)$('.dancing .dogs').innerHTML=dogPreview(select.value)
+})
+function syncControls(){
+  mini?.sync()
+  if(dataReady&&isSimple(view))easy.sync()
+  if(modal==='portable')travelPlayer?.refresh()
   const playing=player.playing
   for(const b of all('.playball[data-action=toggle],.ico[data-action=toggle]'))updateButton(b,playing?'Pausar':'Reproducir',playing?'pause':'play',b.closest('dialog')?29:22)
   for(const b of all('[data-action=shuffle]')){
@@ -799,13 +936,15 @@ function syncControls(){
     const b=el.querySelector('[data-action=song]')
     if(b)b.setAttribute('aria-label',(live?'Pausar ':'Reproducir ')+get(el.dataset.track)?.title)
   }
+  syncDog()
   document.title=player.track&&playing?player.track.title+' · '+player.track.artist+' — Música':'Música'
 }
 function signal(type,value){
   if(type==='finished'){if(!party.ended())dj.ended();return}
   if(type==='progress')return syncProgress()
   if(['controls','track','playing'].includes(type)){party.update(type,value);dj.update(type,value)}
-  if(type==='volume')return syncVolume()
+  if(type==='volume'){dj.update('volume');return syncVolume()}
+  if(type==='error'&&modal==='portable'){travelPlayer?.refresh();return travelPlayer?.message(value)}
   if(type==='error'){if(dialog.open)dialog.close();return toast(value)}
   if(type==='empty')return importDialog()
   if(type==='track'){
@@ -815,34 +954,52 @@ function signal(type,value){
     if(modal==='queue')queueDialog()
   }
   if(type==='playing'){
+    if($('#toast').textContent==='Pausado. La música sigue en otra pestaña.')$('#toast').hidden=true
     if(dialog.open&&modal==='mix')dialog.close()
-    if(dialog.open&&modal==='yt-player'){player.pause();return}
+    if(dialog.open&&modal==='yt-player'&&!player.remote){player.pause();return}
     if(value!==danceTrack){danceTrack=value;danceNumber++}
-    prefs.recents=[value,...prefs.recents.filter(i=>i!==value)].slice(0,200)
-    save()
-    if(view.page==='recent')render(true)
+    // The receiver records this play. A controller must not duplicate it.
+    if(!player.remote){
+      if(dataReady&&['home','taste','radio','djia'].includes(view.page))personal.refresh()
+      prefs.recents=[value,...prefs.recents.filter(i=>i!==value)].slice(0,200)
+      save()
+      if(view.page==='recent')render(true)
+    }
   }
   syncControls()
 }
 let releaseMixer
 function mixer(seeds=[]){
-  releaseMixer=openMixer({dialog,openModal,top,player,tracks:[...byId.values()],esc,clock,icon,seeds})
+  releaseMixer=openMixer({dialog,openModal,top,player,focus,tracks:[...byId.values()],esc,clock,icon,seeds})
 }
+addEventListener('musica-trial-expired',()=>{
+  mini.close();localPlayer.pause();dj.stop();party.disarm();closeMix()
+})
 function closeMix(){
+  if(videoFocus){videoFocus.close();videoFocus=null}
   if(releaseMixer){releaseMixer();releaseMixer=null}
 }
 function openModal(type,html,cls=''){
   closeMix()
   menu.hidden=true
+  const floating=type==='devices'&&matchMedia('(min-width: 711px)').matches&&typeof dialog.show==='function'
+  if(dialog.open&&dialog.classList.contains('is-connect-float')!==floating)dialog.close()
   const same=modal===type&&dialog.open
   const oldScroll=same?dialog.scrollTop:0
+  dialog.removeAttribute('aria-label')
+  if(type!=='portable')travelPlayer=null
   dialog.className=cls
   dialog.innerHTML=html
   modal=type
-  if(!dialog.open)dialog.showModal()
+  if(floating)dialog.classList.add('is-connect-float')
+  if(type==='devices')dialog.setAttribute('aria-label','Conectar dispositivos')
+  if(!dialog.open)floating?dialog.show():dialog.showModal()
   dialog.scrollTop=oldScroll
 }
-dialog.addEventListener('close',()=>{if(!dialog.open){closeMix();modal='';pending=null;dialog.innerHTML=''}})
+dialog.addEventListener('close',()=>{if(!dialog.open){if(modal==='portable'&&/[?&](reloj|auto)=1/.test(location.search))history.replaceState({onda:view},'','/');travelPlayer=null;closeMix();modal='';pending=null;dialog.innerHTML=''}})
+document.addEventListener('pointerdown',e=>{
+  if(dialog.open&&dialog.classList.contains('is-connect-float')&&!dialog.contains(e.target)&&!e.target.closest('[data-action="devices"]'))dialog.close()
+})
 dialog.addEventListener('click',e=>{
   if(e.target!==dialog)return
   const r=dialog.getBoundingClientRect()
@@ -869,8 +1026,8 @@ function queueDialog(){
 function expanded(){
   const t=player.track
   if(!t)return importDialog()
-  openModal('full',`<div class="full-top">${ib('close','Minimizar','down','','ico',26)}<div class="eyebrow">Reproduciendo</div>${ib('queue','Cola de reproducción','queue','','ico',23)}</div>
-  <div class="full-content">${art(t)}<div class="full-info">${meta(t)}<div class="actions">${t.remote?'':ib('copy-track','Copiar enlace','link',t.id)}${ib('devices','Dispositivos','device')}${heart(t.id)}</div></div><div class="deck">${transport()}</div></div>`,'fullscreen')
+  openModal('full',`<div class="full-top">${ib('close','Minimizar','down','','ico',26)}${ib('mini','Minirreproductor','mini')}<button class="btn" data-action="car-mode">${icon('car',19)}Modo auto</button>${ib('queue','Cola de reproducción','queue','','ico',23)}</div>
+  <div class="full-content">${art(t)}<div class="full-info">${meta(t)}<div class="actions">${t.remote?'':ib('copy-track','Copiar enlace','link',t.id)}${ib('devices','Dispositivos','device')}${lessButton(t.id)}${heart(t.id)}</div></div><div class="deck">${transport()}</div></div>`,'fullscreen')
   const img=$('.full-content img')
   dialog.style.setProperty('--glow','#503529')
   if(img)img.onload=()=>{
@@ -883,13 +1040,61 @@ function expanded(){
   }
   syncProgress();syncControls()
 }
-function favorite(id){
-  const already=prefs.favs.includes(id)
-  prefs.favs=already?prefs.favs.filter(x=>x!==id):[id,...prefs.favs]
-  save()
-  if(view.page==='favorites'||view.page==='hero'||view.page==='home'&&!prefs.demo)render(true)
-  all('.heart').filter(b=>b.dataset.id===id).forEach(b=>b.outerHTML=heart(id))
+function lessLabel(id){
+  return prefs.dislikes.includes(id)?'Volver a recomendar':'Menos de esta'
 }
+function lessButton(id){
+  const song=get(id)
+  if(!song||song.community||id==='remote')return ''
+  const on=prefs.dislikes.includes(id)
+  return ib('dislike',lessLabel(id),'less',id,'ico less'+(on?' marked':''),21)
+}
+function refreshRatings(){
+  dj.tasteChanged()
+  if(['favorites','home','hero','lists','suggestion','taste'].includes(view.page))render(true)
+  current()
+  all('.heart').forEach(b=>{if(b.dataset.id)b.outerHTML=heart(b.dataset.id)})
+  all('.less').forEach(b=>{if(b.dataset.id)b.outerHTML=lessButton(b.dataset.id)})
+  for(const row of all('.row[data-track]'))row.classList.toggle('disliked',prefs.dislikes.includes(row.dataset.track))
+  syncDog()
+}
+function favorite(id){
+  if(!get(id))return
+  rate(prefs,id,'favs')
+  save();refreshRatings()
+}
+function dislike(id){
+  const t=get(id)
+  if(!t||t.community||id==='remote')return
+  const on=rate(prefs,id,'dislikes')
+  save()
+  refreshRatings()
+  if(on&&id===player.id&&player.playing&&!party.active&&!player.remote){
+    if(!dj.skip())player.next()
+  }
+  const msg=on?'Guardada en Favoritos → No me gusta.':'Volveremos a recomendar esta canción.'
+  if(dialog.open&&modal==='full'){
+    const note=dialog.querySelector('.copied-note')||document.createElement('p')
+    note.className='copied-note';note.setAttribute('role','status')
+    note.textContent=msg;dialog.append(note)
+    clearTimeout(note.hideTimer);note.hideTimer=setTimeout(()=>note.remove(),3200)
+  }else toast(msg)
+}
+// Keep a background player from overwriting a new rating on its next save.
+addEventListener('storage',e=>{
+  if(e.key!==scoped('onda-library')||!e.newValue)return
+  let data
+  try{data=JSON.parse(localStorage.getItem(e.key))}catch{return}
+  if(!Array.isArray(data?.favs)||!Array.isArray(data.dislikes))return
+  if(['dislikes','favs'].every(key=>JSON.stringify(data[key])===JSON.stringify(prefs[key])))return
+  const visible=cloud.current()
+  prefs.favs=data.favs;prefs.dislikes=data.dislikes
+  const changed=cloud.current()
+  for(const key of ['favs','dislikes']){
+    if(JSON.stringify(visible[key])===JSON.stringify(cloud.previous[key]))cloud.previous[key]=changed[key]
+  }
+  if(dataReady)refreshRatings()
+})
 function showMenu(anchor,html){
   menu.innerHTML=html
   menu.hidden=false
@@ -958,14 +1163,24 @@ function trackMenu(el,id){
     option('copy-track',song.mine?'Compartir enlace':'Copiar enlace de Comunidad','link',id)+option('soon','Reproducir después','next',id)+option('enqueue','Agregar a la cola','queue',id)+
     (song.mine?option('withdraw','Retirar de Comunidad','close',song.shareId):option('report','Reportar y ocultar','flag',id)))
   const owned=view.page==='playlist'&&!findList(view.key)?.demo
+  const soundOption=(song.local||song.cloud||song.acoustic)?option('motor','Sonido y similares','wave',id):''
+  const statsOption=song.catalogCode&&!guest?option('stats','Estadísticas del tema','stats',song.catalogCode):''
+  if(song.publicCopy)return showMenu(el,
+    option('radio','Iniciar radio','radio',id)+soundOption+statsOption+option('copy-track','Copiar enlace público','link',id)+
+    option('dislike',lessLabel(id),'less',id)+option('add-to','Agregar a playlist','add',id)+
+    (owned?option('unlist','Quitar de esta playlist','close',id):'')+option('favorite',prefs.favs.includes(id)?'Quitar de favoritos':'Agregar a favoritos','heart',id)+
+    option('soon','Reproducir después','next',id)+option('enqueue','Agregar a la cola','queue',id)+
+    option('artist','Ver artista','user',id)+option('album','Ver álbum','disc',id))
   showMenu(el,
-    option('radio','Iniciar radio','radio',id)+option('copy-track',song.hasLink?'Copiar o desactivar enlace':'Copiar enlace para compartir','link',id)+option('add-to','Agregar a playlist','add',id)+
+    option('radio','Iniciar radio','radio',id)+soundOption+statsOption+option('copy-track',song.hasLink?'Copiar o desactivar enlace':publisher&&song.catalogCode?'Copiar enlace público':'Copiar enlace para compartir','link',id)+
+    option('dislike',lessLabel(id),'less',id)+option('add-to','Agregar a playlist','add',id)+
+    (publisher&&song.cloud?option('catalog-state',song.catalogCode?'Retirar del catálogo público':'Publicar en el catálogo','globe',id):'')+
     (canSend(id)?option('devices','Enviar a otro dispositivo','device',id):'')+
     option('soon','Reproducir después','next',id)+
     option('enqueue','Agregar a la cola','queue',id)+
     option('favorite',prefs.favs.includes(id)?'Quitar de favoritos':'Agregar a favoritos','heart',id)+
     option('artist','Ver artista','user',id)+option('album','Ver álbum','disc',id)+
-    (!song.demo?(song.cloud?(song.local?option('free-local','Quitar copia del dispositivo','device',id):option('cache','Guardar en el dispositivo','download',id)):option('sync-one','Subir a mi cuenta','cloud',id)):'')+
+    (!song.demo?(song.cloud?(song.local?option('free-local','Quitar copia del dispositivo','device',id):option('cache','Guardar en el dispositivo','download',id)):option('sync-one','Subir y publicar','cloud',id)):'')+
     (song.cloud?(song.shareId?option('withdraw','Retirar de Comunidad','community',song.shareId):option('contribute','Compartir en Comunidad','community',id)):'')+
     (owned?option('unlist','Quitar de esta playlist','close',id):'')+
     (get(id).demo?option('hide','Ocultar música de muestra','settings'):option('edit','Editar información','edit',id)+option('delete',song.cloud?'Eliminar de mi cuenta':'Quitar de la biblioteca','trash',id,'danger')))
@@ -989,6 +1204,7 @@ function submitBar(label){
 function playlistDialog(id='',song=''){
   const l=findList(id)
   openModal('playlist',top(l?'Editar playlist':'Crear playlist')+`<form id="playlist-form" data-list="${id}" data-song="${song}">
+    ${!guest&&!l?'<p>Al sincronizarla, el nombre y los temas del catálogo aparecerán en Playlists públicas. Podés desactivar el enlace después.</p>':''}
     ${l?.hasLink?'<p>El nuevo nombre se verá en el enlace compartido.</p>':''}
     ${field('Nombre de la playlist','name',l?.name||'',64)}${submitBar(l?'Guardar':'Crear playlist')}</form>`)
   $('#playlist-form input').focus()
@@ -1009,6 +1225,7 @@ function picker(id=view.key){
 function editDialog(id){
   const t=get(id)
   openModal('edit',top('Editar información')+`<form id="edit-form" data-song="${id}">
+    ${publisher&&t.catalogCode?'<p>Tus cambios se verán en el catálogo público.</p>':''}
     ${prefs.lists.some(l=>l.hasLink&&l.ids.includes(id))?'<p>El título, el artista y la portada se verán en las playlists compartidas que incluyen este tema.</p>':''}
     <div class="edit-cover"><div id="cover-preview">${art(t)}</div>
       <div><label class="btn file-label">Cambiar portada<input type="file" id="new-cover" name="image" accept="image/jpeg,image/png,image/webp"></label>
@@ -1021,18 +1238,23 @@ function editDialog(id){
 }
 function settings(){
   const bytes=localTracks.reduce((n,t)=>n+t.size,0)
-  openModal('settings',top('Ajustes')+`<div class="account-card">${guest?'<b>Modo invitado</b><p>Usá tu cuenta de ChatGPT para acceder a tus canciones, listas y dispositivos.</p>'+signInLink(false,location.search?'/'+location.search:''):
+  openModal('settings',top('Ajustes · Música v'+document.body.dataset.release)+`<div class="account-card">${guest?'<b data-trial-clock>Invitado · 24 horas</b><p>Usá tu cuenta de ChatGPT para acceder a tus canciones, listas y dispositivos.</p>'+signInLink(false,location.search?'/'+location.search:''):
      icon('user',21)+'<span class="meta"><b>Sesión con ChatGPT</b><span>'+esc(accountName||'Mi cuenta')+' · '+profile.slice(0,6)+'</span></span><a href="'+esc(document.body.dataset.logout)+'" target="_top">Cerrar sesión</a>'}</div>
+    ${btn('equipments','Celular, auto y reloj','connect','','wide-btn')}${btn('downloads','En este dispositivo','download','','wide-btn')}
     ${!guest&&sharing.count()?btn('manage-links','Enlaces activos · '+sharing.count(),'link','','wide-btn'):''}
+    ${btn('motor','Motor de sonido','wave','','wide-btn')}${btn('taste','Mis gustos','wave','','wide-btn')}${btn('stats','Estadísticas','stats','','wide-btn')}
+    <label class="settings-line"><span><b>Estadísticas de escucha</b><span class="minor">Incluir mis escuchas del catálogo en las estadísticas y en mi perfil musical. El sitio muestra resultados agrupados.</span></span><input type="checkbox" role="switch" id="allow-stats" ${enabled()?'checked':''}></label>
     <form id="settings-form">
     ${field('Nombre de perfil','name',prefs.profile,60)}
-    <label class="settings-line dancing"><span><b>Perrito bailando</b><span class="dogs"><img width="50" height="50" alt="Cachorro" src="img/cachorro.gif"></span></span><select class="field" name="dogStyle"><option value="puppy">Cachorro</option><option value="cartoon" ${prefs.dogStyle==='cartoon'?'selected':''}>Dibujos</option></select></label>
+    <label class="settings-line dancing"><span><b>Perritos en portada</b><span class="dogs" aria-hidden="true">${dogPreview(prefs.dogStyle)}</span></span><select class="field" name="dogStyle" aria-label="Perritos en portada">${dances.map(([v,label])=>`<option value="${v}" ${v===prefs.dogStyle?'selected':''}>${label}</option>`).join('')}</select></label>
     <label class="settings-line"><span>Mostrar al reproducir</span><select class="field" name="dogs">${[['sometimes','A veces'],['always','Siempre'],['off','Nunca']].map(([k,v])=>`<option value="${k}" ${prefs.dogs===k?'selected':''}>${v}</option>`).join('')}</select></label>
-    <label class="settings-line" ${samples.length?'':'hidden'}><span><b>Música de muestra</b><span class="minor">Incluye nueve instrumentales y tres playlists.</span></span><input type="checkbox" role="switch" name="demo" class="switch" ${prefs.demo?'checked':''}></label>
+    <label class="settings-line"><span><b>Música de muestra</b><span class="minor">Incluye nueve instrumentales y tres playlists.</span></span><input type="checkbox" role="switch" name="demo" class="switch" ${prefs.demo?'checked':''}></label>
     <div class="settings-line">${icon('device',22)}<span><b>En este dispositivo</b><span class="minor">${count(localTracks.length)} · ${size(bytes)}${localTracks.some(t=>t.temporary)?' · Hay canciones temporales':''}</span></span></div>
     <button type="button" class="option sync-settings" data-action="cloud">${icon('cloud',22)}<span><b>Sincronización</b><span class="minor">${count(cloud.tracks.size)} en tu cuenta</span></span></button>
+    ${publisher?'<p>Las nuevas subidas son públicas. Usá el menú de una canción para retirarla del catálogo.</p>':''}
     <p>Los MP3 que subas a tu cuenta estarán disponibles en otros dispositivos. Los que guardes solo acá se borran si eliminás los datos del sitio.</p>
     ${submitBar('Guardar')}</form>`)
+  if(guest)window.dispatchEvent(new window.Event('musica-trial-status'))
 }
 function setDemos(show){
   previewDemos=false
@@ -1053,7 +1275,7 @@ async function removeSong(id){
   if(coverCache.has(id)){URL.revokeObjectURL(coverCache.get(id).url);coverCache.delete(id)}
   localTracks=localTracks.filter(t=>t.id!==id)
   for(const l of prefs.lists)l.ids=l.ids.filter(x=>x!==id)
-  for(const k of ['recents','favs'])prefs[k]=prefs[k].filter(x=>x!==id)
+  for(const k of ['recents','favs','dislikes'])prefs[k]=prefs[k].filter(x=>x!==id)
   save();refreshTracks();render(true);localPlayer.reconcile(playable())
   toast('Canción eliminada de Música.')
 }
@@ -1067,6 +1289,7 @@ function syncIndicator(){
   b.dataset.local=String(countLocal)
 }
 function locationIcon(t){
+  if(t.catalogCode&&(t.publicCopy||publisher&&t.cloud))return `<i class="where catalog-mark" title="Catálogo público" aria-label="Catálogo público">${icon('globe',15)}</i>`
   if(t.community)return t.mine?'<span class="mine-tag">Tu aporte</span>':''
   if(t.cloud&&t.hasLink)return `<i class="where link-enabled" title="Enlace para compartir activo" aria-label="Enlace para compartir activo">${icon('link',16)}</i>`
   if(t.shareId)return `<i class="where" title="Compartida con la comunidad">${icon('community',15)}</i>`
@@ -1079,14 +1302,17 @@ function syncDialog(){
   const local=localTracks.filter(t=>!cloud.tracks.has(t.id))
   const allCloud=[...cloud.tracks.values()]
   const label=tracks=>count(tracks.length)+' · '+size(tracks.reduce((n,t)=>n+t.size,0))
+  const phoneQR=playerQR(location.origin)
   openModal('sync',top('Sincronización')+`
     ${guest?`<p>Ingresá con tu cuenta de ChatGPT para sincronizar tus canciones y playlists.</p>${signInLink()}`:`<div class="storage-info">${icon('cloud',25)}<span><b>Mi cuenta</b><span>${label(allCloud)}</span></span></div>`}
     <div class="storage-info">${icon('device',25)}<span><b>Solo en este dispositivo</b><span>${label(local)}</span></span></div>
     ${linked.items.length?`<div class="storage-info">${icon('yt',25)}<span><b>YouTube Music</b><span>${cloud.youtube.length} en tu cuenta · ${linked.items.filter(l=>l.local).length} solo acá</span></span></div>`:''}
-    <p class="sync-copy">Tus MP3, favoritos y playlists se sincronizan entre dispositivos al subir las canciones a tu cuenta.</p>
+    ${phoneQR?`<div class="access-phone">${phoneQR}<div><b>Abrir en el celular</b><p>Escaneá el código e ingresá con la misma cuenta de ChatGPT. Tu PC puede quedar apagada.</p></div></div>`:''}
+    ${publisher?'<p class="sync-copy">Los MP3 que subas se publicarán en el catálogo. Cualquiera podrá escucharlos y guardar los archivos.</p>':''}
+    <p class="sync-copy">Tus MP3, favoritos, canciones marcadas y playlists se sincronizan entre dispositivos al subir las canciones a tu cuenta.</p>
     ${/iPhone|iPad|iPod/.test(navigator.userAgent)&&!navigator.standalone?'<p class="ios-guide"><b>En tu pantalla de inicio</b>En Safari, tocá Compartir y después Agregar a Inicio. Activá Abrir como app web y tocá Agregar.</p>':''}
     ${cloud.message?`<p class="network-error">${esc(cloud.message)}</p>`:''}
-    ${!guest&&local.length?btn('sync-all','Subir '+count(local.length)+' a mi cuenta','upload','','primary wide-btn'):''}
+    ${!guest&&local.length?btn('sync-all','Subir y publicar '+count(local.length),'upload','','primary wide-btn'):''}
     ${guest?'':btn('sync-refresh','Actualizar biblioteca','refresh','','wide-btn')}
     ${!allCloud.length&&!local.length?btn('import','Importar MP3','upload','','primary wide-btn'):''}`)
 }
@@ -1162,6 +1388,21 @@ async function sendLocal(tracks){
   }catch(e){cloud.setStatus(false,e.message);toast(e.message)}
   finally{busy=false;status.hidden=true}
 }
+async function storeCopy(id){
+  const t=cloud.tracks.get(id)
+  if(!t||localTracks.some(row=>row.id===id))return false
+  const blob=await cloud.download(t),local={...t,cover:''}
+  if(t.art){
+    try{
+      const r=await fetch(get(id).cover,{credentials:'same-origin'})
+      if(r.ok)local.cover=await library.thumbnail({blob:await r.blob()})
+    }catch{}
+  }
+  await library.insertTrack(local,blob)
+  localTracks.push(local)
+  if(local.temporary)throw Error('No hay espacio para una copia permanente. Las otras canciones guardadas se conservan.')
+  return true
+}
 async function cacheSong(id){
   if(busy||!get(id)?.cloud||get(id).local)return
   busy=true
@@ -1169,20 +1410,53 @@ async function cacheSong(id){
   status.hidden=false
   status.textContent='Guardando en este dispositivo…'
   try{
-    const t=cloud.tracks.get(id),blob=await cloud.download(t)
-    const local={...t,cover:''}
-    if(t.art){
-      try{
-        const r=await fetch(get(id).cover,{credentials:'same-origin'})
-        if(r.ok)local.cover=await library.thumbnail({blob:await r.blob()})
-      }catch{}
-    }
-    await library.insertTrack(local,blob)
-    localTracks.push(local)
-    updateLibrary()
-    toast(local.temporary?'No hay espacio para una copia permanente.':'Guardada en este dispositivo.')
+    prepareOffline()
+    if(await storeCopy(id))toast('Guardada en este dispositivo.')
   }catch(e){toast(e.message)}
-  finally{status.hidden=true;busy=false}
+  finally{busy=false;status.hidden=true;updateLibrary()}
+}
+function downloads(selected=''){
+  savedMusic({dialog,openModal,top,esc,count,size,guest,signIn:signInLink,local:()=>localTracks,get,selected,
+    lists:()=>[{id:'favorites',name:'Favoritos',ids:prefs.favs},...prefs.lists],
+    play:(ids,id)=>{
+      if(player.remote){toast('Desconectá el control remoto para escuchar las copias locales.');dialog.close();return}
+      dialog.close();dj.stop();party.disarm();player.start(ids,id,false)
+    },
+    saveAll:async(files,proceed)=>{
+      if(busy)throw Error('Hay otra transferencia en curso.')
+      busy=true
+      let n=0
+      try{
+        if(reading)await reading
+        for(const t of files){
+          if(!proceed(n))break
+          if(await storeCopy(t.id))n++
+        }
+        return n
+      }finally{busy=false;updateLibrary()}
+    }
+  })
+}
+let travelPlayer
+function travel(mode){
+  openModal('portable','<div id="portable"></div>','portable-screen')
+  dialog.setAttribute('aria-label',mode==='auto'?'Modo auto':'Modo reloj')
+  travelPlayer=openPortable($('#portable'),{mode,current:()=>player,exit:()=>dialog.close(),
+    next:()=>{if(!party.skip()&&!dj.skip())player.next()},
+    peers:guest?null:remotes.peers,selectPeer:remotes.control,local:remotes.detach,
+    login:guest?accountLink(document.body.dataset.login,'/?'+mode+'=1'):null,
+    choices:()=>{
+      const rows=[{title:'Favoritos',ids:prefs.favs,glyph:'heart'},
+        {title:'En este dispositivo',ids:localTracks.filter(t=>!t.temporary).map(t=>t.id),glyph:'download'},
+        {title:'Catálogo público',ids:published(),glyph:'globe'},
+        {title:'Recientes',ids:prefs.recents,glyph:'history'},
+        ...lists().map(l=>({title:l.name,ids:l.ids}))]
+      return rows.map(l=>({...l,ids:visible(l.ids).filter(id=>!prefs.dislikes.includes(id)&&(!player.remote||canSend(id)))}))
+    }
+  })
+}
+function accessHub(){
+  openAccess({dialog,openModal,top,audio:localPlayer.audio,guest,signin:signInLink})
 }
 async function freeLocal(id){
   const t=get(id)
@@ -1200,8 +1474,8 @@ function importDialog(){
     <button class="yt-import" data-action="yt-add">${icon('yt',32)}<span><b>YouTube Music</b><span class="minor">Pegar video, canción o playlist</span></span>${icon('link',19)}</button>
     <h3 class="import-mp3">Archivos MP3</h3>
     <p class="import-note">Revisamos los nombres antes de importar. Si faltan datos, usá «Artista - Título.mp3».</p>
-    ${guest?`<p>Importá en este navegador o iniciá sesión para subir MP3 a tu cuenta.</p>${signInLink(false,'bulk')}`:''}
-    <label ${guest?'hidden':''} class="settings-line account-choice"><span><b>Subir a mi cuenta</b><span class="minor">Escuchá tus MP3 en la PC y en el celular.</span></span>
+    ${guest?`<p>Importá en este navegador o iniciá sesión para subir y publicar MP3.</p>${signInLink(false,'bulk')}`:''}
+    <label ${guest?'hidden':''} class="settings-line account-choice"><span><b>Subir y publicar</b><span class="minor">Los nuevos MP3 y sus portadas serán públicos.</span></span>
       <input type="checkbox" role="switch" id="sync-choice" class="switch" ${cloud.active?'checked':''}></label>
     <button class="dropzone" ${cmd('files')}>${icon('upload',33)}
       <b>Elegí tus MP3</b><small>Podés seleccionar varios o arrastrarlos acá</small>
@@ -1215,7 +1489,7 @@ function importDialog(){
 }
 function catalogDialog(){
   openModal('catalog',top('Catálogos y ZIP')+`
-    <p>Descargá un paquete de música CC0 o elegí tu propio ZIP de MP3. Solo se guardan en tu cuenta privada.</p>
+    <p>Descargá un paquete de música CC0 o elegí tu propio ZIP de MP3. Al subirlos, se publicarán en el catálogo con sus portadas.</p>
     <a href="https://github.com/uncle-sheepsky/duru-ai-cc0-bgm/releases/download/v2026.11.14b/duru-ai-cc0-bgm-mp3.zip" rel="noopener noreferrer" target="_blank" class="option catalog-link">${icon('download',22)}<span><b>DURU-AI</b><small class="minor">43 instrumentales · ZIP de 292 MB</small></span></a>
     <a href="https://carf-coder.itch.io/keynata-commons-music-pack" rel="noopener noreferrer" target="_blank" class="option catalog-link">${icon('link',22)}<span><b>Keynata Commons</b><small class="minor">99 composiciones · Ver descargas</small></span></a>
     <p>Máximo 512 MB por ZIP y 500 MP3. Revisá la cantidad antes de subir. Se omiten los duplicados.</p>
@@ -1232,7 +1506,7 @@ $('#zip').onchange=async e=>{
     const pack=await openPack(file)
     if(!feedback.isConnected||!dialog.open||busy){await pack.close();return}
     let started=false
-    ask('Importar ZIP',count(pack.files.length)+' · '+size(pack.sum)+' en «'+file.name+'». Se subirán a tu cuenta privada por lotes.','Subir MP3',async()=>{
+    ask('Importar ZIP',count(pack.files.length)+' · '+size(pack.sum)+' en «'+file.name+'». Los nuevos MP3 se publicarán en el catálogo.','Subir y publicar',async()=>{
       started=true
       try{await bulkUpload(pack.files)}finally{await pack.close()}
     })
@@ -1241,7 +1515,7 @@ $('#zip').onchange=async e=>{
 }
 function showDestination(){
   const sharing=$('#sync-choice').checked
-  $('#destination-hint').textContent=sharing?'Tus MP3 quedan privados. Seleccioná varios para subirlos por lotes sin duplicarlos en el navegador. Hasta 80 MB por canción.':
+  $('#destination-hint').textContent=sharing?'Cualquiera podrá escuchar y guardar los archivos. Subí solo música que puedas compartir. Hasta 80 MB por canción.':
     'Las canciones se guardarán solo en este navegador.'+(cloud.active||guest?'':' La conexión con tu cuenta no está disponible en este momento.')
 }
 async function importFiles(input,share=false){
@@ -1294,7 +1568,7 @@ async function importFiles(input,share=false){
       if(first||!['home','playlist','library'].includes(view.page))go('library')
       else render(true)
       localPlayer.reconcile(playable())
-      if(player===localPlayer&&!player.playing&&!player.shuffle&&player.queue.length<avail.length&&view.page!=='playlist'&&player.queue.length===avail.length-copied){
+      if(!player.remote&&!player.playing&&!player.shuffle&&player.queue.length<avail.length&&view.page!=='playlist'&&player.queue.length===avail.length-copied){
         const selected=player.id
         player.base=[...avail]
         player.queue=[...avail]
@@ -1363,6 +1637,7 @@ document.addEventListener('input',e=>{
   }
 })
 document.addEventListener('change',async e=>{
+  if(e.target.name==='dogStyle')$('.dancing .dogs').innerHTML=dogPreview(e.target.value)
   if(e.target.id==='sync-choice')showDestination()
   if(e.target.id==='new-cover'&&e.target.files.length){
     const file=e.target.files[0],form=e.target.form
@@ -1396,7 +1671,7 @@ document.addEventListener('submit',async e=>{
     if(list)findList(list).name=name
     else{
       const id='p'+Date.now()
-      prefs.lists.unshift({id,name,ids:song?[song]:[]})
+      prefs.lists.unshift({id,publish:!guest,syncSamples:!guest,name,ids:song?[song]:[]})
       if(!song)go('playlist',id)
     }
     toast(song?'Canción agregada a la nueva playlist.':list?'Playlist actualizada.':'Playlist creada.')
@@ -1407,7 +1682,8 @@ document.addEventListener('submit',async e=>{
   }else if(f.id==='settings-form'){
     prefs.profile=name||prefs.profile
     prefs.dogs=form.get('dogs')||'off'
-    prefs.dogStyle=form.get('dogStyle')||'puppy'
+    prefs.dogStyle=danceStyle(form.get('dogStyle'))
+    prefs.explicitDemo=true
     setDemos(form.has('demo'))
   }else if(f.id==='edit-form'){
     const t=get(song),edited={...t,cover:f.coverData??t.cover}
@@ -1428,11 +1704,27 @@ document.addEventListener('submit',async e=>{
   dialog.close()
   save();render(true)
 })
+document.addEventListener('change',e=>{
+  if(e.target.id==='allow-stats'){
+    setEnabled(e.target.checked);e.target.checked=enabled()
+    if(!enabled())toast('Estadísticas desactivadas en este navegador.')
+  }
+})
 function act(b){
   const {action:a,id,scope,song}=b.dataset
+  if(a?.startsWith('easy-'))return easy.action(a,id,b)
+  if(a?.startsWith('ac-'))return motor.actions(a,id)
   if(a?.startsWith('request-'))return board.act(a.slice(8),id,b)
   switch(a){
-    case 'home':case 'library':case 'favorites':case 'recent':case 'lists':go(a);break
+    case 'motor':if(dialog.open)dialog.close();go('motor',id||'');break
+    case 'taste':if(dialog.open)dialog.close();go('taste');break
+    case 'taste-reset':case 'taste-genre':case 'taste-learning':case 'taste-reload':
+    case 'public-more':case 'public-refresh':personal.action(a,id);break
+    case 'stats':if(dialog.open)dialog.close();go('stats',id||'');break
+    case 'refresh-directory':if(!catalogBusy){refreshAccount();loadPublic()}break
+    case 'share-directory':copyDirectory();break
+    case 'catalog-state':togglePublication(id);break
+    case 'directory':case 'home':case 'library':case 'favorites':case 'recent':case 'lists':go(a);break
     case 'more-rows':rowLimit+=120;render(true);break
     case 'tab':go('library','',id);break
     case 'suggestion':go('suggestion',id);break
@@ -1470,12 +1762,17 @@ function act(b){
     case 'feed-find':loadFeed({term:$('#feed-search').elements.q.value.trim()});break
     case 'feed-clear':loadFeed({term:''});break
     case 'contribute':contributionPicker(id);break
+    case 'contribute-all':contributeAllDialog();break
     case 'withdraw':withdraw(id);break
     case 'report':flagContribution(id);break
     case 'flag-rights':case 'flag-content':case 'flag-spam':sendReport(id,a.slice(5));break
     case 'files':case 'folder':uploadChoice=$('#sync-choice')?.checked===true;dialog.close();$('#'+a).click();break
     case 'party':case 'radio':case 'djia':if(dialog.open)dialog.close();go(a,id||'');break
     case 'mixer':mixer(scopes[id]||[]);break
+    case 'car-mode':travel('auto');break
+    case 'watch-mode':travel('reloj');break
+    case 'equipments':accessHub();break
+    case 'downloads':downloads(id);break
     case 'devices':devicesDialog(id);break
     case 'settings':settings();break
     case 'close':dialog.close();break
@@ -1490,7 +1787,8 @@ function act(b){
     }
     case 'open-hero':{
       const h=heroes[id]
-      if(h.id)go('playlist',h.id)
+      if(h.directory)go('directory')
+      else if(h.id)go('playlist',h.id)
       else go('hero',id)
       break
     }
@@ -1500,9 +1798,17 @@ function act(b){
       rail.scrollBy({left:Math.max(1,Math.floor(rail.clientWidth/width))*width*Number(id),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'})
       break
     }
-    case 'song':if(id===player.id&&(player.playing||isContext(scope)))player.toggle();else player.start(scopes[scope],id);break
-    case 'play-set':if(isContext(id))player.toggle();else player.start(scopes[id],null,false);break
-    case 'shuffle-set':player.start(scopes[id],null,true);break
+    case 'song':
+      if(id===player.id&&(player.playing||isContext(scope)))player.toggle()
+      else {
+        if(!player.remote){
+          tap={id,at:Date.now()}
+          tasteQueue=scope==='taste'?scopes.taste:null
+        }
+        player.start(scopes[scope],id)
+      }
+      break
+    case 'play-set':case 'shuffle-set':playSelection(id,a==='shuffle-set');break
     case 'toggle':player.toggle();break
     case 'prev':player.previous();break
     case 'next':if(!party.skip()&&!dj.skip())player.next();break
@@ -1514,7 +1820,10 @@ function act(b){
       break
     case 'mute':player.volumeTo(player.volume||.76,!player.muted);player.save();break
     case 'favorite':favorite(id);break
+    case 'dislike':dislike(id);break
+    case 'less-list':go('favorites','','less');break
     case 'more':trackMenu(b,id);break
+    case 'mini':openMini();break
     case 'expand':expanded();break
     case 'queue':queueDialog();break
     case 'jump':player.jump(Number(id));break
@@ -1569,6 +1878,7 @@ function act(b){
   }
 }
 document.addEventListener('click',e=>{
+  if(e.target.closest('a')?.getAttribute('href')===document.body.dataset.logout){try{localStorage.removeItem('musica-offline-ready')}catch{}}
   const b=e.target.closest('button[data-action]')
   const wasOpen=!menu.hidden
   menu.hidden=true
@@ -1586,7 +1896,12 @@ content.addEventListener('contextmenu',e=>{
   trackMenu({getBoundingClientRect:()=>({right:e.clientX+220,top:e.clientY,bottom:e.clientY})},track.dataset.track)
 })
 document.addEventListener('keydown',e=>{
+  if(e.altKey&&e.key.toLowerCase()==='m'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&dataReady&&!e.target.matches('input,textarea,select')&&(!dialog.open||modal==='full')){
+    e.preventDefault();openMini();return
+  }
   if(e.key==='Escape'){
+    if(!dialog.open&&e.target.id==='eh-search'&&e.target.value){e.preventDefault();easy.action('easy-clear');return}
+    if(dialog.open&&dialog.classList.contains('is-connect-float')){dialog.close();return}
     if(!menu.hidden){menu.hidden=true;menuAnchor?.focus();return}
     if(!dialog.open)clearSearch()
     return
@@ -1594,7 +1909,7 @@ document.addEventListener('keydown',e=>{
   if((e.key==='k'&&(e.metaKey||e.ctrlKey)||e.key==='/'&&!e.target.matches('input'))&&!dialog.open){
     e.preventDefault();searchUI();return
   }
-  if(e.target.matches('input,select,textarea,a')||e.metaKey||e.ctrlKey||e.altKey||(dialog.open&&!['full','queue'].includes(modal)))return
+  if(e.target.closest('.mini24')||e.target.matches('input,select,textarea,a')||e.metaKey||e.ctrlKey||e.altKey||(dialog.open&&!['full','queue'].includes(modal)))return
   if(e.key===' '&&!e.repeat){
     if(e.target.matches('button:focus-visible'))return
     e.preventDefault();player.toggle()
@@ -1607,30 +1922,113 @@ document.addEventListener('keydown',e=>{
 all('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon,el.dataset.icon==='settings'?21:20))
 $('#transport').innerHTML=transport()
 history.replaceState({onda:view},'')
-async function init(){
-  const connected=await library.openLibrary()
-  try{localTracks=await library.getTracks()}catch{toast('No se pudo cargar la biblioteca local.')}
-  refreshTracks()
-  render()
-  const loading=guest?Promise.resolve():cloud.pull().then(()=>{
-    accountArrived()
+function refreshDirectoryIfStale(){
+  if(dataReady&&!busy&&Date.now()-catalogReadAt>=45000)loadPublic()
+}
+function receivedPublicTracks(){
+  catalogError=false
+  if(directory.length&&!prefs.seenDirectory){
+    prefs.seenDirectory=true
+    if(!prefs.seenAccount&&!prefs.explicitDemo)prefs.demo=false
+  }
+}
+function receiveHome(rows,more){
+  if(!Array.isArray(rows)){loadPublic();return}
+  const keep=new Set(localPlayer.queue)
+  const previous=directory.filter(t=>more||keep.has(t.id)).map(t=>[t.id,t])
+  directory=[...readPublicTracks(rows,new Map(previous),!guest).values()]
+  catalogReadAt=Date.now()
+  receivedPublicTracks()
+  if(dataReady){
+    refreshTracks()
+    localPlayer.reconcile(playable())
+  }
+}
+async function loadPublic(){
+  if(catalogBusy)return
+  compactDirectory=false
+  catalogBusy=true
+  catalogReadAt=Date.now()
+  try{
+    const all=await loadDirectory(request,publisher)
+    directory=cloud.version?all:[...all,...directory.filter(t=>t.cloud)]
+    receivedPublicTracks()
+  }catch{
+    catalogError=true
+    toast('No se pudo cargar el catálogo público.')
+  }finally{
+    catalogBusy=false
     if(dataReady)updateLibrary()
+  }
+}
+async function copyDirectory(){
+  const url=location.origin+'/?catalogo=1'
+  try{await navigator.clipboard.writeText(url);toast('Enlace al catálogo público copiado.')}
+  catch{openModal('directory-link',top('Catálogo público')+'<input class="field" aria-label="Enlace" readonly value="'+esc(url)+'">');dialog.querySelector('input').select()}
+}
+async function togglePublication(id){
+  const t=cloud.tracks.get(id)
+  if(!publisher||!t)return
+  const on=!t.catalogCode
+  const detail=on?'Este MP3 se incluirá en el catálogo público.':'La canción y su enlace del catálogo dejarán de estar disponibles. También se ocultará de las playlists públicas. Los enlaces independientes se conservan.'
+  ask(on?'Publicar canción':'Retirar del catálogo',detail,on?'Publicar':'Retirar',async()=>{
+    try{
+      await request('/api/tracks/'+id+'/catalog',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({on,revision:t.revision,code:t.catalogCode})})
+      await refreshAccount(true)
+      toast(on?'Canción publicada.':'Canción retirada del catálogo.')
+    }catch(e){toast(e.message)}
+  })
+}
+async function init(){
+  const quick=compactDirectory,shelves=personal.browse()
+  const publicLoad=quick?shelves:loadPublic()
+  if(!compactDirectory)personal.refresh()
+  // Let the home request finish before starting the heavier account sync.
+  // Public queues keep working while personal metadata arrives.
+  const loading=guest?Promise.resolve():(quick?shelves:Promise.resolve()).then(()=>cloud.pull()).then(()=>{
+    accountArrived()
   }).catch(e=>cloud.setStatus(false,e.message))
   reading=loading
   loading.finally(()=>{
     if(reading===loading)reading=null
     libraryLoaded=true
-    if(dataReady&&view.page==='search')render(true)
+    if(dataReady)updateLibrary()
   })
-  await Promise.race([loading,new Promise(resolve=>setTimeout(resolve,1600))])
+  const connected=await library.openLibrary()
+  try{localTracks=await library.getTracks()}catch{toast('No se pudo cargar la biblioteca local.')}
+  const ready=quick?publicLoad.then(()=>{
+    let prior
+    try{prior=JSON.parse(localStorage.getItem(localPlayer.storageKey))}catch{}
+    if(needsCatalog(prior,directory))return Promise.all([loadPublic(),loading])
+    // A resumed private queue may contain titles not present on the home page.
+    if(!guest&&(prior?.elapsed>0||prior?.pos>0)&&Array.isArray(prior.queue)){
+      const known=new Set(directory.map(t=>t.id))
+      if(prior.queue.some(id=>typeof id==='string'&&id.startsWith('m')&&!known.has(id)))return loading
+    }
+  }):Promise.all([loading,publicLoad])
+  await Promise.race([ready,new Promise(resolve=>setTimeout(resolve,1600))])
   refreshTracks()
-  render()
   localPlayer.restore(avail)
   dataReady=true
+  render()
   if(!guest)remotes.restore()
-  if(cloud.version)save()
+  if(cloud.version||directory.length)save()
   if(!connected)toast('Almacenamiento local desactivado. Las copias locales durarán esta sesión.')
+  if(!guest&&localTracks.some(t=>!t.temporary))prepareOffline()
+  if(guest)try{localStorage.removeItem('musica-offline-ready')}catch{}
   const launch=new URL(location.href)
+  if(launch.searchParams.get('completa')==='1'){go('home','','full',true);return}
+  if(launch.searchParams.get('mini')==='1'){mini.preview();return}
+  if(launch.searchParams.get('motor')==='1'){go('motor','','',true);return}
+  if(launch.searchParams.get('gustos')==='1'){go('taste','','',true);return}
+  if(launch.searchParams.get('estadisticas')==='1'){
+    const key=launch.searchParams.get('tema')
+    go('stats',/^[a-f0-9-]{36}$/.test(key)?key:'','',true);return
+  }
+  if(launch.searchParams.get('auto')==='1'){travel('auto');return}
+  if(launch.searchParams.get('reloj')==='1'){travel('reloj');return}
+  if(launch.searchParams.get('equipos')==='1'){accessHub();return}
+  if(launch.searchParams.get('descargas')==='1'){if(!guest&&!libraryLoaded)await loading;downloads();return}
   const route=readRoute(launch)
   if(route){
     if(route.page==='invalid'){toast('Enlace de Música inválido.');return}
@@ -1644,21 +2042,32 @@ async function init(){
     if(!launch.searchParams.has(param))continue
     if(!guest&&!libraryLoaded)await loading
     const val=launch.searchParams.get(param)
+    if(param==='radio'&&val==='regueton-2000')await publicLoad
     const key=param==='jam'?val||'invalid':param==='radio'&&val!=='1'?val:''
     go(page,key,'',true);return
   }
   if(launch.searchParams.get('dj')==='1'){if(!guest&&!libraryLoaded)await loading;mixer();return}
+  if(launch.searchParams.get('catalogo')==='1'){go('directory','','',true);return}
   if(launch.searchParams.get('generos')==='1'){go('library','','category',true);return}
   if(launch.searchParams.get('listas')==='1'){go('lists','','',true);return}
   if(launch.searchParams.get('pedidos')==='1'){board.show(true);return}
   if(launch.searchParams.get('dispositivos')==='1'){devicesDialog();return}
+  const contributions=launch.searchParams.getAll('aportar')
+  if(contributions.length===1&&contributions[0]==='todo'){
+    launch.searchParams.delete('aportar')
+    history.replaceState({onda:view},'',launch)
+    refreshLogin()
+    contributeAllDialog()
+    return
+  }
+  const corrections=launch.searchParams.getAll('corregir')
+  if(corrections.length===1&&['1','14'].includes(corrections[0])){correctionDialog(corrections[0]==='14');return}
   if(launch.searchParams.get('importar')==='zip'){catalogDialog();return}
   if(launch.searchParams.get('importar')==='pc'){pairDialog();return}
   if(launch.searchParams.get('importar')==='lote'){importDialog();return}
   if(launch.searchParams.get('comunidad')==='1'){go('community','','',true);loadFeed();return}
   if(launch.searchParams.get('buscar')==='1'&&!launch.searchParams.has('playlist')){
-    launch.searchParams.delete('buscar')
-    history.replaceState({onda:view},'',launch)
+    go('home','','full',true)
     searchUI()
   }
   if(launch.searchParams.get('playlist')==='youtube'){
@@ -1674,12 +2083,22 @@ async function init(){
   }
 }
 document.addEventListener('visibilitychange',()=>{
-  if(!document.hidden&&!dialog.open)refreshAccount()
+  if(!document.hidden&&!dialog.open){
+    refreshAccount()
+    if(view.page==='directory')refreshDirectoryIfStale()
+    if(view.page==='taste'||view.page==='home'&&!compactDirectory)personal.refresh()
+    if(view.page==='lists'||isSimple(view)){
+      personal.browse()
+      if(isSimple(view)&&!compactDirectory)refreshDirectoryIfStale()
+    }
+  }
 })
 addEventListener('offline',()=>{if(view.page==='search')render(true)})
 addEventListener('online',()=>{
   if(view.page==='search')render(true)
   refreshAccount(true)
+  if(view.page==='directory'||isSimple(view)&&!compactDirectory)loadPublic()
+  if(isSimple(view))personal.browse(false,true)
 })
 setInterval(()=>{if(!document.hidden&&!dialog.open)refreshAccount()},45000)
 
@@ -1695,11 +2114,11 @@ function feedPage(){
   const {ids,query:term,mine,next,loading,error}=communityData
   const intro=`<div class="community-banner">
     <div><div class="eyebrow">Música compartida</div><h1>Comunidad</h1>
-    <p>Escuchá lo que otros comparten. Elegí qué canciones querés aportar.</p>
-    <div class="actions">${guest?signInLink(false,'community'):btn('contribute','Aportar música','plus','','primary')+btn('import','Subir MP3','upload')}${btn('requests','Pedidos','list')}</div></div>
+    <p>Cada MP3 que subís aparece en el catálogo público. Elegí cuáles destacar también en Comunidad.</p>
+    <div class="actions">${published().length?btn('directory','Catálogo público','globe','','primary'):''}${guest?signInLink(false,'community'):btn('contribute','Aportar música','plus','','primary')+btn('contribute-all','Aportar todo','community')+btn('import','Subir MP3','upload')}${btn('requests','Pedidos','list')}</div></div>
     <div class="community-art" aria-hidden="true"><i></i><i></i><i></i></div>
   </div>`
-  if(guest)return intro+'<p class="feed-notice">Iniciá sesión para escuchar las canciones de la comunidad.</p>'
+  if(guest)return intro+(published().length?'<p class="feed-notice">El catálogo público ofrece 24 horas como invitado. Iniciá sesión para ver los aportes de miembros.</p>'+rows(published()):'<p class="feed-notice">Iniciá sesión para ver los aportes de miembros.</p>')
   return intro+`<div class="feed-tools">
     <div class="tabs">${btn('feed-all','Descubrir','','',mine?'':'active')}${btn('feed-mine','Mis aportes','','',mine?'active':'')}</div>
     <form id="feed-search"><input type="search" maxlength="120" class="field" name="q" aria-label="Buscar en Comunidad" placeholder="Buscar en Comunidad" value="${esc(term)}">
@@ -1712,7 +2131,7 @@ function feedPage(){
    loading?'<p class="feed-notice" role="status">Buscando aportes…</p>':
    next?btn('feed-more','Mostrar más','down','','show-more'):
    ids.length?'':term?empty('Sin coincidencias','Probá con otro artista, álbum o canción.','search','feed-clear','Ver todas'):
-   empty(mine?'Todavía no compartiste canciones':'Todavía no hay aportes','Los MP3 que subís son privados hasta que elijas compartirlos.','community','contribute','Elegir canciones'))
+   empty(mine?'Todavía no compartiste canciones':'Todavía no hay aportes','Los nuevos MP3 ya aparecen en el catálogo público. Elegí cuáles destacar también en Comunidad.','community','contribute','Elegir canciones'))
 }
 async function loadFeed({mine=communityData.mine,term=communityData.query,append=false}={}){
   if(guest)return
@@ -1742,19 +2161,30 @@ function visitCommunity(){
   loadFeed({term:'',mine:false})
 }
 function postJSON(path,data){return request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})}
+function contributeAllDialog(){
+  const intro=guest?`<p>Iniciá sesión para revisar tu biblioteca y la importación actual. No se aporta nada a Comunidad sin tu confirmación.</p>${signInLink(false,'/?aportar=todo')}`:'<div id="contribute-all"></div>'
+  openModal('contribute-all',top('Aportar todo a Comunidad')+intro,'correction-panel')
+  if(!guest)reviewContribution($('#contribute-all'),{esc,publisher,refresh:async()=>{
+    if(reading)await reading
+    await cloud.pull(true)
+    accountArrived()
+    updateLibrary()
+    if(view.page==='community')await loadFeed()
+  }})
+}
 function contributionPicker(id=''){
   if(guest){openModal('join',top('Aportar música')+signInLink(false,'community'));return}
   const candidates=[...cloud.tracks.values()].filter(t=>!t.shareId&&(!id||id===t.id))
   if(!candidates.length){
     openModal('contribute',top('Aportar música')+
-      '<p>Primero subí un MP3 a tu cuenta. Después podés compartirlo desde su menú en la biblioteca.</p>'+
+      '<p>Al subir un MP3 se publica en el catálogo. Desde su menú también podés destacarlo en Comunidad.</p>'+
       btn('import','Subir MP3','upload','','primary choose-folder'))
     return
   }
   const selected=new Map()
   if(id)selected.set(id,candidates[0])
   openModal('contribute',top('Aportar música')+`<form id="share-form">
-    <p>Los miembros podrán escuchar el archivo original, ver su portada y leer sus etiquetas. Tu perfil y el resto de tu biblioteca siguen privados.</p>
+    <p>Los miembros podrán escuchar el archivo original, ver su portada y leer sus etiquetas. Tus favoritos y tus playlists personales siguen privados.</p>
     ${id?'':'<input id="share-filter" type="search" class="field" placeholder="Buscar en mis MP3" aria-label="Buscar en mis MP3">'}
     <div id="share-options" class="stack"></div>
     <div class="minor" id="share-count"></div>
@@ -1857,7 +2287,7 @@ async function bulkUpload(files){
       ${result.message?'<p>'+esc(result.message)+'</p>':''}
       ${result.unprocessed?'<p>Volvé a elegir la carpeta para continuar. Se omitirán las canciones ya guardadas.</p>':''}
       ${errorNote?'<details><summary>Ver errores</summary><ul>'+errorNote+'</ul></details>':''}
-      <p>Los MP3 siguen privados. Para compartirlos, elegí Aportar música en Comunidad.</p>`
+      <p>Tus MP3 nuevos aparecen en el catálogo público.</p>`
     if(!dialog.open)openModal('summary',top(result.unprocessed?'Carga interrumpida':'Importación terminada')+report+
       '<div class="dialog-bottom">'+btn('close','Cerrar')+btn('go-feed','Comunidad','community','','primary')+'</div>')
     else toast(result.inserted+' subidas · '+result.unprocessed+' pendientes')
@@ -1867,9 +2297,20 @@ async function bulkUpload(files){
     removeEventListener('beforeunload',warn)
   }
 }
+function correctionDialog(aliases){
+  const title=aliases?'14 títulos creativos':'Corregir nombres'
+  const intro=guest?`<p>Iniciá sesión con la cuenta donde subiste tus MP3. Vas a poder revisar los nombres antes de autorizar cualquier cambio.</p>${signInLink(false,aliases?'alias':'correction')}`:'<div id="corrections"></div>'
+  openModal('correction',top(title)+intro,'correction-panel')
+  if(!guest)reviewCorrections($('#corrections'),{esc,aliases,refresh:async()=>{
+    if(reading)await reading
+    await cloud.pull(true)
+    accountArrived()
+    updateLibrary()
+  }})
+}
 function pcDialog(){
   openModal('pc',top('Importar desde la PC')+
-    `<p>Usá el importador de escritorio para enviar carpetas en lotes sin dejar el reproductor abierto.</p>
+    `<p>Importá carpetas por lotes sin dejar el reproductor abierto. Los MP3 nuevos y sus portadas se publicarán en el catálogo.</p>
     <a href="/importar-musica.py" class="btn primary choose-folder" download>${icon('download',18)}Descargar importador</a>
     <p class="minor">Requiere Python 3.9 o superior y mutagen. En la carpeta de la descarga, ejecutá estos comandos con la ruta de tu música.</p>
     <pre class="import-code">python -m pip install mutagen
@@ -1892,14 +2333,14 @@ function pairDialog(){
   const login=guest?signInLink(false,'pc'):''
   openModal('pair',top('Autorizar importación')+`<p>Verificá que el importador de tu PC muestre este código.</p>
     <strong class="pair-code">${esc(digest.slice(0,8).toUpperCase())}</strong>
-    <p>Esta PC podrá comprobar duplicados y subir MP3 privados a tu cuenta durante un máximo de 4 horas. No podrá escuchar, publicar ni borrar archivos.</p>
+    <p>Esta PC podrá comprobar duplicados y subir MP3 durante un máximo de 4 horas. Cada MP3 nuevo se publicará en el catálogo. Cualquiera podrá escucharlo y guardar el archivo. El permiso de importación no permite leer ni borrar MP3.</p>
     <p>Si no iniciaste la carga, cancelá.</p>${login}
     <div class="dialog-bottom">${btn('close','Cancelar')}${guest?'':'<button type="button" class="btn primary" id="pair-confirm">Coincide, autorizar</button>'}</div><p role="alert" id="pair-error"></p>`)
   if(!guest)$('#pair-confirm').onclick=async e=>{
     const el=e.currentTarget
     el.disabled=true
     try{
-      await postJSON('/api/import/authorize',{digest,allowPrivateUpload:true})
+      await postJSON('/api/import/authorize',{digest,allowPublicUpload:true})
       try{sessionStorage.removeItem('music-pair')}catch{}
       history.replaceState({onda:view},'','/')
       if(el.isConnected)openModal('paired',top('PC autorizada')+'<p>La importación sigue en tu PC. Podés cerrar esta ventana y consultar el progreso en la terminal.</p>'+btn('revoke-pc','Revocar permiso','close','','choose-folder'))
@@ -1913,13 +2354,13 @@ async function revokePC(){
   }catch(e){toast(e.message)}
 }
 const sharing=shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openModal,top,cloud,toast,
-  findList,lists:()=>prefs.lists,
+  findList,publisher,lists:()=>prefs.lists,
   copyPrivate:(id,list)=>copyMusicLink(list?'playlist':'track',id),
   setListLinked(id,on){
     const list=findList(id)
     if(!list||!!list.hasLink===on)return
     if(on)list.hasLink=true
-    else delete list.hasLink
+    else {delete list.hasLink;delete list.published}
     cloud.change++
     save()
     render(true)
@@ -1938,7 +2379,7 @@ const sharing=shareLinks({get,art,meta,esc,icon,guest,signInLink,dialog,openModa
         return l
       }
       const list=check()
-      const pending=list.ids.filter(id=>!/^o[0-8]$/.test(id)&&!cloud.tracks.has(id))
+      const pending=list.ids.filter(id=>!/^o[0-8]$/.test(id)&&!get(id)?.publicCopy&&!cloud.tracks.has(id))
       for(const [i,id] of pending.entries()){
         if(!connected())return
         const local=localTracks.find(t=>t.id===id)
@@ -1985,11 +2426,51 @@ const studioTools={
     ids=visible([...new Set(ids)])
     if(!ids.length)return toast('Estas canciones no están disponibles en este equipo.')
     const id='p'+Date.now()
-    prefs.lists.unshift({id,name:name.slice(0,60),ids})
+    prefs.lists.unshift({id,publish:!guest,syncSamples:!guest,name:name.slice(0,60),ids})
     save();go('playlist',id);toast('Playlist guardada.')
   }
 }
-const dj=musicStudio({...studioTools,beforeStart:()=>party.disarm()})
-const party=partyStudio({...studioTools,beforeStart:()=>dj.stop(),fillSongs:tracks=>dj.fill(tracks)})
+const motor=acousticPanel({guest,library:()=>byId,local:()=>localTracks,cloud,refresh:refreshTracks,loaded:()=>libraryLoaded,
+  redraw:()=>{if(dataReady&&view.page==='motor')render(true)},toast,ask,esc,signInLink,cmd,btn,art,meta,rows,icon,current:()=>prefs,size})
+let tap=null,tasteQueue=null
+const personal=personalMusic({request,guest,prefs,enabled,tracks:()=>byId,esc,art,cmd,btn,ib,icon,heart,lessButton,
+  compact:()=>compactDirectory,receiveHome,
+  signInLink,toast,ask,snapshot:()=>counter.snapshot(),flushed:()=>cloud.flush(),
+  redraw:page=>{
+    if(!dataReady)return
+    if(isSimple(view)){if(page==='lists')render(true);return}
+    if(view.page===page||view.page==='home'||view.page==='taste')render(true)
+  }
+})
+const easy=simpleStart({esc,cmd,art,guest,login:document.body.dataset.login,version:document.body.dataset.release,
+  storage:deviceStore,output:()=>player,context:isContext,open:go,rerender:()=>render(true),reveal:revealSamples,
+  refresh:()=>{personal.browse(false,true);if(!compactDirectory)loadPublic();refreshAccount(true)},
+  play:(scope,id)=>{
+    if(!id)return playSelection(scope,false)
+    if(id===player.id&&isContext(scope))return player.toggle()
+    if(!player.remote){tap={id,at:Date.now()};tasteQueue=null}
+    player.start(scopes[scope],id,false)
+  }
+})
+addEventListener('musica-privacy',()=>personal.refresh(true))
+const dj=musicStudio({...studioTools,affinity:personal.affinity,less:dislike,beforeStart:()=>party.disarm()})
+const party=partyStudio({...studioTools,library:()=>avail.map(get).filter(t=>!t.publicCopy),beforeStart:()=>dj.stop(),fillSongs:tracks=>dj.fill(tracks)})
+const counter=meter(localPlayer.audio,()=>{
+  const track=localPlayer.track
+  if(!track||track.demo||(!track.cloud&&!track.publicCopy&&!track.community))return
+  if(track.cloud&&!track.catalogCode)return
+  const chosen=tap?.id===track.id&&Date.now()-tap.at<15000
+  tap=null
+  const recommended=tasteQueue&&tasteQueue.length===localPlayer.base.length&&tasteQueue.every((id,i)=>localPlayer.base[i]===id)
+  const origin=party.active?'jam':dj.active==='djia'?'dj':dj.active||(recommended?'taste':'')||({
+    home:'home',library:'library',favorites:'favorites',playlist:'playlist',group:'library',
+    directory:'catalog',community:'community',shared:'community',search:'search'
+  }[view.page]||'other')
+  return {path:track.url||'/api/tracks/'+track.id+'/audio',context:origin,chosen,device:deviceMode(),via:track.url?'stream':'local'}
+})
+const analytics=createStats({esc,request,guest,signInLink,icon,go,counter,
+  owner:['ready','setup'].includes(document.body.dataset.radioAi),
+  title:code=>[...byId.values()].find(t=>t.catalogCode===code)?.title})
+localPlayer.dislikes=()=>party.active?[]:prefs.dislikes
 localPlayer.nextOverride=()=>party.skip()||dj.skip()||(player.remote&&player.next())
 init()

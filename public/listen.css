@@ -1,3 +1,4 @@
+.count-choice{color:#bbbcc2;display:flex;justify-content:center;text-align:center;line-height:1.5;font-size:14px;padding:18px 16px 30px}.count-choice input{accent-color:#ff7141;vertical-align:middle}
 @font-face{font-family:DM;src:url(/fonts/DMSans_400Regular.ttf);font-display:swap}
 @font-face{font-family:DM;src:url(/fonts/DMSans_700Bold.ttf);font-weight:700;font-display:swap}
 :root{color-scheme:dark;--accent:#ff8151;--sub:#c5bdba;font:16px DM,system-ui,sans-serif}
@@ -43,7 +44,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;height:14px;width:14px;b
 @media(max-width:375px){.actions{gap:7px}.actions button{font-size:.83rem;padding:0 10px;gap:6px}}
 @media(max-height:510px) and (orientation:landscape){header{padding:12px 0 0}.brand{font-size:1.4rem}.brand img{width:28px;height:28px}main{padding:14px 0;gap:5vw;grid-template-columns:36% 1fr}.transport{margin:15px 0}#play{width:50px;height:50px}h1{font-size:2rem}}
 
-#puppy{position:absolute;right:4%;bottom:4%;width:30%;padding:0;border:2px solid #ffffffb3;border-radius:12px;overflow:hidden;box-shadow:0 5px 16px #0008}#puppy img{width:100%;height:auto;display:block}
+#puppy{position:absolute;right:4%;bottom:4%;width:30%;padding:0;border:2px solid #ffffffb3;border-radius:12px;overflow:hidden;box-shadow:0 5px 16px #0008}#puppy img{width:100%;height:auto;aspect-ratio:1;object-fit:cover;display:block}
 @media(prefers-reduced-motion:reduce){#puppy{display:none}}
 
 .cover{position:relative}
@@ -118,3 +119,4 @@ li:nth-child(3n+3) .note{background:linear-gradient(140deg,#49716b,#192925);colo
 }
 @media(max-width:355px){.collection .actions #copy span{display:none}.collection .brand{font-size:1.15rem}.deck button{width:39px;height:39px}.song{gap:7px;padding-inline:6px}.collection .actions button{padding:0 9px}}
 @media(max-height:580px){.console{position:static}}
+.brand .release{font-size:.75rem;letter-spacing:.03em;font-variant-numeric:tabular-nums;color:#ffb08c}

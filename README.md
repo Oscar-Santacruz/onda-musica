@@ -1,39 +1,72 @@
-# Onda · Música
+# Música
 
-Reproductor web para importar MP3, organizar playlists y escuchar música en el navegador. Incluye búsqueda, mezcla, enlaces de YouTube, sincronización, sesiones colaborativas y un importador para PC. El cliente está en `public/`; las rutas y la API, en `app/` y `worker/`.
+Reproductor web de MP3 con playlists públicas, radio personalizada, sesiones Jam con QR, análisis de audio local y control entre dispositivos. Esta edición de desarrollo corresponde a Música v30.
 
-## Desarrollo local
+## Trabajar con Claude Code y Codex
 
-Usá Node.js 22.13 o superior y npm. Desde la raíz:
+Usá una copia del repositorio por agente si trabajan en paralelo. Cloná una sola vez en cada entorno.
 
 ```sh
-npm ci
-npm run dev -- --host 127.0.0.1
+git clone https://github.com/Oscar-Santacruz/onda-musica.git
+cd onda-musica
+git fetch origin
+git switch -c claude/inicio-movil origin/main
 ```
 
-Abrí la URL local que imprime el servidor. Podés empezar con archivos propios, sin iniciar sesión. El catálogo de muestra está vacío por defecto. Para generar las nueve pistas sintéticas de prueba usá `python tools/music.py` con NumPy, SciPy y FFmpeg; el generador escribe en `public/audio/` y actualiza `public/samples.js`.
+Para abrir Claude Code, ejecutá `claude` en la raíz. En Codex seleccioná este mismo repositorio. Al asignar otra tarea, creá otra rama con un nombre descriptivo. Los dos agentes comparten las instrucciones de [AGENTS.md](AGENTS.md).
 
-## Servicios y privacidad
+Después de probar y revisar los cambios, guardá un commit con los archivos de la tarea y ejecutá `git push -u origin HEAD`. Abrí un [pull request hacia main](https://github.com/Oscar-Santacruz/onda-musica/compare) y pasale su enlace al otro agente. Para retomar el trabajo tras integrar el PR, actualizá las referencias con `git fetch origin` y creá la próxima rama desde `origin/main`.
 
-La sincronización requiere un entorno compatible con Workers, una base D1 vinculada como `DB`, un bucket R2 como `BUCKET` y las migraciones de `drizzle/*.sql` aplicadas en orden en tu propia base. El entorno local simula la identidad. En un despliegue real, el acceso debe pasar por un proveedor confiable que descarte las cabeceras de identidad del cliente e inyecte las de la cuenta autenticada. No expongas el servidor de desarrollo ni el Worker directamente.
+## Ejecutar en tu PC
 
-Esta distribución no contiene grabaciones, bibliotecas, planes de corrección individuales, credenciales ni configuración de un sitio desplegado. No conecta por defecto con ninguna cuenta. La edición manual y la revisión de etiquetas siguen disponibles. Al subir un MP3 se envía el archivo con sus etiquetas internas: revisalas antes de compartirlo.
+Usá Node.js 24 con npm, Python 3.11 o 3.12 y FFmpeg disponible en el PATH. La primera ejecución genera nueve pistas de prueba con el generador original del proyecto. Las grabaciones quedan en `public/audio/`, fuera de Git.
 
-## Importador opcional
+### Windows con PowerShell
 
-Con Python 3.9 o superior, instalá `mutagen` en un entorno virtual. Para simular sin enviar archivos:
+```powershell
+python -m venv .venv
+$env:PYTHON = (Resolve-Path .venv\Scripts\python.exe).Path
+& $env:PYTHON -m pip install -r requirements-dev.txt
+npm.cmd ci
+npm.cmd run dev
+```
+
+En las sesiones siguientes, definí nuevamente `$env:PYTHON` en la terminal o activá el entorno virtual.
+
+### Linux o macOS
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+npm ci
+npm run dev
+```
+
+Abrí la dirección que muestra la terminal, normalmente [localhost en el puerto 5173](http://localhost:5173). El inicio prepara una base local con tres playlists de prueba, crea una clave aleatoria de invitado en `.dev.vars` si hace falta y simula la identidad en localhost. El entorno local funciona sin claves de IA. No expongas el servidor de desarrollo a Internet.
+
+## Pruebas
+
+| Comando | Qué comprueba |
+| --- | --- |
+| `npm run demo` | Genera las muestras que faltan. |
+| `node scripts/musica-local.mjs --preparar` | Prepara las migraciones y las listas de ejemplo sin iniciar el servidor. |
+| `npm test` | Ejecuta las pruebas de JavaScript. |
+| `npm run check` | Ejecuta las pruebas, compila y comprueba el Worker en un entorno local aislado. |
+| `python -B tests/test_importer.py` | Verifica el importador y los metadatos de audio. |
+
+En PowerShell usá `npm.cmd run check` y `& $env:PYTHON -B tests/test_importer.py`. Para trabajar sobre la reproducción remota usá dos perfiles del navegador. Para probar el bloqueo de reproducción simultánea usá dos pestañas del mismo perfil.
+
+## Importación de MP3
 
 ```sh
 python public/importar-musica.py --simular "ruta/a/musica"
 ```
 
-Para cargar, quitá `--simular`, indicá `--origen` seguido del origen HTTPS de tu propia instancia y aprobá el código en tu cuenta. No compartas el enlace de autorización.
+La simulación revisa los archivos sin subirlos. Para una importación real, cambiá `--simular` por `--origen` seguido del origen HTTPS de tu instancia y autorizá la operación desde tu cuenta. **Las canciones nuevas y sus portadas se publican en el catálogo de esa instancia.** Revisá las etiquetas y compartí solo archivos que puedas publicar.
 
-## Pruebas
+## Producción y privacidad
 
-```sh
-node --test tests/metadata.test.mjs tests/onda.test.mjs tests/search.test.mjs tests/videos.test.mjs tests/youtube.test.mjs
-python tests/test_importer.py
-```
+GitHub guarda el código compartido. Los cambios en `main` no despliegan el sitio automáticamente. Para publicar una revisión hay que integrarla en el entorno de alojamiento, comprobar las migraciones y desplegarla por separado.
 
-Las pruebas de integración con audio requieren generar antes las pistas sintéticas y tener las dependencias correspondientes. Ninguna grabación es necesaria para probar el procesamiento básico de etiquetas.
+La edición pública usa los nombres de enlace `DB` para D1 y `BUCKET` para R2. Mantiene fuera del repositorio las credenciales, los usuarios, los archivos de música, los planes privados de corrección y la identidad del sitio. El importador requiere elegir el servidor y el QR del reproductor se genera para la instancia HTTPS actual. La identidad de producción debe provenir del proveedor de confianza. Conservá los controles de acceso al integrar una revisión.

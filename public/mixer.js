@@ -1,8 +1,8 @@
 import {demo,analyse,synth,barLength,arrangement,schedule} from './mix-engine.js?v=9'
-import {getAudio} from './library.js?v=11'
+import {getAudio} from './library.js?v=25'
 const known=[106,92,82,121,78,112,76,118,86]
-export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,seeds=[]}){
-  const choices=[...demo,...tracks.filter(t=>!t.community).map(t=>({...t,title:t.title+' · '+t.artist,bpm:t.demo?known[+t.id.slice(1)]:null}))]
+export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,seeds=[],focus}){
+  const choices=[...demo,...tracks.filter(t=>!t.community).map(t=>({...t,title:t.title+' · '+t.artist,bpm:t.demo?known[+t.id.slice(1)]:null,estimate:t.bpm||(t.acoustic?.[7]>=60?t.acoustic[1]/4:0)}))]
   const find=id=>choices.find(t=>t.id===id)
   const options=choices.map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')
   let context,job,plan,origin,frame,token=0,playing=false,loading=false,abort
@@ -55,7 +55,7 @@ export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,see
   }
   function change(r){
     const song=find(r.song.value)
-    r.bpm.value=song?.bpm||''
+    r.bpm.value=song?.bpm||song?.estimate||''
     r.sig.value=song?.beats||4
     r.cue.value=song?.bpm?0:''
     details()
@@ -72,6 +72,7 @@ export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,see
     if(!busy)details()
   }
   function stop(){
+    focus?.release('mix')
     token++;abort?.abort();cancelAnimationFrame(frame);job?.stop();job=null
     playing=loading=false
     $('.mix-clock span').textContent=''
@@ -115,6 +116,7 @@ export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,see
   async function run(onlyAnalysis){
     if(playing||loading){stop();status('Mezcla detenida.');return}
     if(new Set(active().map(r=>r.song.value)).size!==active().length){status('Elegí canciones distintas para cada pista.');return}
+    if(!onlyAnalysis)focus?.arm('mix')
     const n=++token
     abort=new AbortController()
     const signal=abort.signal
@@ -148,7 +150,8 @@ export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,see
         stop();status('BPM estimados. Revisá el compás y el inicio de cada pista antes de mezclar.');return
       }
       if(plan.items.some(t=>t.rate<.55||t.rate>1.8))throw Error('Las velocidades son muy distintas. Revisá los BPM y el compás.')
-      player.pause()
+      if(!player.remote)player.pause()
+      if(focus&&!focus.claim('mix'))return
       loading=false;playing=true;details();lock(true)
       origin=context.currentTime+.12
       job=schedule(context,parts,plan,current.map(volume),origin)
@@ -170,8 +173,12 @@ export function openMixer({dialog,openModal,top,player,tracks,esc,clock,icon,see
   $('.analyze').onclick=()=>run(true)
   $('.reset').onclick=()=>init([])
   init(seeds.filter(id=>find(id)).slice(0,3))
-  return ()=>{
+  const release=()=>{
     stop();cache.clear()
     if(context&&context.state!=='closed')context.close().catch(()=>{})
   }
+  release.interrupt=()=>{
+    if(playing||loading){stop();status('La reproducción pasó a otra pestaña.')}
+  }
+  return release
 }

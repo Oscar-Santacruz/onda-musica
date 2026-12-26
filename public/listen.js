@@ -1,21 +1,45 @@
+import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
+import {requestPlayback,bindTimeline,listenKeys} from './audio-system.js?v=18'
+import {danceClip} from './puppies.js?v=14'
+import {playbackFocus,followAudio} from './playback-focus.js?v=14'
+import {nearbyCovers} from './nearby-covers.js?v=30'
 const $=s=>document.querySelector(s)
 const audio=$('audio'),play=$('#play'),seek=$('[type=range]'),elapsed=$('#elapsed'),total=$('#total')
 const hint=$('[role=status]'),share=$('#share'),copy=$('#copy'),fallback=$('#fallback')
+const focus=playbackFocus(()=>{
+  audio.pause()
+  hint.textContent='Pausado. La música sigue en otra pestaña.'
+})
+followAudio(audio,focus)
+bindTimeline(audio)
+const moveTo=time=>{if(Number.isFinite(time)&&Number.isFinite(audio.duration))audio.currentTime=Math.min(audio.duration,Math.max(0,time))}
+listenKeys({play:start,pause:()=>audio.pause(),stop:()=>{audio.pause();moveTo(0)},
+  seekto:d=>moveTo(d.seekTime),seekbackward:d=>moveTo(audio.currentTime-(d.seekOffset||10)),seekforward:d=>moveTo(audio.currentTime+(d.seekOffset||10))})
 const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n)%60).padStart(2,'0')
 const url=new URL('/',location.origin)
 const rows=[...document.querySelectorAll('.song')],playlist=rows.length>0
 const key=playlist?'lista':'escuchar'
 url.searchParams.set(key,new URL(location.href).searchParams.get(key))
 const cover=$('.cover'),title=$('#title'),artist=$('#artist')
+if(playlist)nearbyCovers(document)
 const initial=rows.map((_,i)=>i)
 let order=initial.slice(),index=0,repeat=false,shuffle=false
+const shareCounts=$('#share-counts')
+if(shareCounts){
+  shareCounts.checked=enabled()
+  shareCounts.onchange=()=>{setEnabled(shareCounts.checked);shareCounts.checked=enabled()}
+}
+meter(audio,()=>({path:audio.getAttribute('src'),context:playlist?'shared':'direct',device:deviceMode(),via:'stream'}))
 const link=url.href
 const pup=$('#puppy'),motion=matchMedia('(prefers-reduced-motion: reduce)')
 let showPup=true
 pup.onclick=()=>{showPup=false;pup.hidden=true}
 function puppy(){
   pup.hidden=!showPup||motion.matches||audio.paused||audio.ended||audio.readyState<2
-  if(!pup.hidden&&!pup.firstElementChild.src)pup.firstElementChild.src='/img/cachorro.gif'
+  if(!pup.hidden){
+    const src=danceClip(index)
+    if(pup.firstElementChild.getAttribute('src')!==src)pup.firstElementChild.src=src
+  }
 }
 motion.addEventListener?.('change',puppy)
 function state(){
@@ -44,7 +68,9 @@ audio.addEventListener('error',failed)
 async function start(){
   hint.textContent=''
   if(audio.error)audio.load()
-  try{await audio.play()}catch(e){if(e.name!=='AbortError')failed()}
+  requestPlayback()
+  focus.arm('audio')
+  try{await audio.play()}catch(e){if(e.name!=='AbortError'){focus.release('audio');failed()}}
 }
 function toggle(){
   if(!audio.paused&&!audio.ended){audio.pause();return}
@@ -78,6 +104,7 @@ function mediaInfo(){
 function select(i){
   const row=rows[i]
   if(!row)return
+  audio.dispatchEvent(new Event('musica-change'))
   const last=rows[index]
   last.removeAttribute('aria-current')
   last.classList.remove('playing')
@@ -86,7 +113,7 @@ function select(i){
   title.textContent=row.querySelector('b').textContent
   artist.textContent=row.querySelector('.labels span').textContent
   const img=row.querySelector('img')
-  if(img){cover.src=img.src;cover.hidden=false}
+  if(img){cover.src=img.dataset.cover||img.src;cover.hidden=false}
   else{cover.removeAttribute('src');cover.hidden=true}
   mediaInfo()
   seek.disabled=true
@@ -109,7 +136,11 @@ if(playlist){
   rows.forEach((row,i)=>row.onclick=()=>i===index&&!audio.ended?toggle():select(i))
   $('#prev').onclick=()=>step(-1)
   $('#next').onclick=()=>step(1)
-  audio.addEventListener('ended',()=>step(1,true))
+  audio.addEventListener('ended',()=>{
+    if(!focus.owns('audio'))return
+    focus.release('audio')
+    step(1,true)
+  })
   $('#repeat').onclick=e=>{
     repeat=!repeat
     e.currentTarget.setAttribute('aria-pressed',String(repeat))
@@ -127,11 +158,7 @@ if(playlist){
     order.unshift(index)
   }
   if(rows.length===1)for(const id of ['#prev','#next','#shuffle'])$(id).disabled=true
-  if('mediaSession' in navigator){
-    for(const [name,fn] of Object.entries({nexttrack:()=>step(1),previoustrack:()=>step(-1),play:start,pause:()=>audio.pause()})){
-      try{navigator.mediaSession.setActionHandler(name,fn)}catch{}
-    }
-  }
+  listenKeys({nexttrack:()=>step(1),previoustrack:()=>step(-1)})
 }
 cover.onerror=()=>{cover.hidden=true}
 mediaInfo()

@@ -4,7 +4,7 @@ import {playlistID,accountList,validListID,urlsFor,LinkedLists} from '../public/
 import {Cloud} from '../public/cloud.js'
 import {changeYouTube,applyChanges} from '../worker/music.mjs'
 
-const id='PLDemoPlaylist0001'
+const id='PLC77007E23FF423C6'
 const link='https://music.youtube.com/playlist?list='+id
 test('Enlaces móviles de playlists, álbumes, mixes y videos que incluyen la lista',()=>{
   for(const href of [link,link+'&si=tracking',link+'#share',link.trim().slice(8),
@@ -14,7 +14,7 @@ test('Enlaces móviles de playlists, álbumes, mixes y videos que incluyen la li
     'https://youtube.com/watch?v=abcdefghijk&list='+id+'&index=1']){
     assert.equal(playlistID('  '+href+'\n'),id,href)
   }
-  for(const key of ['OLAK5uy_test-list-0123456789','RDAMVM12345678901','PL1234_x-912345','LM','WL','LL']){
+  for(const key of ['OLAK5uy_klnQ-J3XTVbq_i2yWTrZ','RDAMVM12345678901','PL1234_x-912345','LM','WL','LL']){
     assert.equal(playlistID('https://music.youtube.com/playlist?list='+key),key)
     assert.ok(changeYouTube([],{type:'add',id:key,name:'Canciones'}))
   }

@@ -50,6 +50,69 @@
       "when": 1797811475534,
       "tag": "0006_playlist_links",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797813311573,
+      "tag": "0007_public_music_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797814711592,
+      "tag": "0008_community_import",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797815362112,
+      "tag": "0009_global_music_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797816380703,
+      "tag": "0010_radio_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797823830070,
+      "tag": "0011_playback_stats",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1797825246596,
+      "tag": "0012_dj_voice",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797860033604,
+      "tag": "0013_tastes_playlists",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797860191751,
+      "tag": "0014_chosen_play",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1797871862590,
+      "tag": "0015_acoustic_index",
+      "breakpoints": true
     }
   ]
 }

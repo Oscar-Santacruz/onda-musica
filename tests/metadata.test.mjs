@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {tags,insertTrack,fingerprint} from '../public/library.js?v=11'
+import {tags,insertTrack,fingerprint} from '../public/library.js?v=25'
 import {importFolder} from '../public/batch.js'
 
 function mp3(name,title='',artist='',album=''){

@@ -3,13 +3,18 @@ import {request} from './cloud.js?v=11'
 import {scoped} from './account.js?v=11'
 import {clean} from './search.js?v=9'
 
-export function inviteQR(url){
+export function playerQR(url){
+  const {protocol,origin,hostname}=new URL(url)
+  if(protocol!=='https:'||['localhost','127.0.0.1','[::1]'].includes(hostname))return ''
+  return inviteQR(origin+'/',true)
+}
+export function inviteQR(url,player=false){
   const qr=qrcode(0,'M')
   qr.addData(url);qr.make()
   const n=qr.getModuleCount(),size=n+8
   let path=''
   for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))path+=`M${x+4} ${y+4}h1v1h-1z`
-  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Escaneá para unirte a la Jam" viewBox="0 0 ${size} ${size}" width="${size*8}" height="${size*8}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#111" d="${path}"/></svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${player?'Código QR para abrir Música en el celular':'Escaneá para unirte a la Jam'}" viewBox="0 0 ${size} ${size}" width="${size*8}" height="${size*8}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#111" d="${path}"/></svg>`
 }
 const post=data=>request('/api/jam',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)},14000)
 const unique=()=>crypto.randomUUID()

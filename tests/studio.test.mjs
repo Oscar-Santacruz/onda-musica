@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {intent,interpret,curate,preference,train,pool} from '../public/curator.js'
-import {safeTracks,inviteQR} from '../public/party.js'
+import {safeTracks,inviteQR,playerQR} from '../public/party.js'
 import {catalog} from '../public/discover.js'
 
 const songs=catalog([
@@ -30,6 +30,14 @@ test('Aprendizaje por evaluación individual y emisora por canción sin repetici
   assert.equal(result.tracks.length,library.length-2)
   assert.ok(!result.tracks.some(t=>t.id==='o7'||t.id===seed.id))
   assert.equal(new Set(result.tracks.map(t=>t.id)).size,result.tracks.length)
+})
+test('El QR del reproductor respeta la instancia, omite parámetros y no anuncia localhost',()=>{
+  const qr=playerQR('https://musica.example/')
+  assert.match(qr,/Código QR para abrir Música/)
+  assert.equal(qr,playerQR('https://musica.example/?lista=abc#sesion'))
+  assert.notEqual(qr,playerQR('https://otra.example/'))
+  assert.equal(playerQR('http://localhost:5173/'),'')
+  assert.equal(playerQR('https://127.0.0.1:5173/'),'')
 })
 test('La Jam excluye nombres sin identificar y datos de contacto. El QR se genera en local',()=>{
   assert.equal(safeTracks([...songs,{title:'Pedidos 0981 555 444'},{title:'Sitio',artist:'www.abc.site'}]).length,7)

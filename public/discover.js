@@ -17,7 +17,7 @@ const styles=[
   ['Clásica',/\b(clasica|classical)\b/],['Reggae',/\breggae\b/],['Pop',/\bpop\b/]
 ]
 export const genreOptions=styles.map(s=>s[0])
-// Explicit ID3 tags and manual edits take precedence over hints.
+// Explicit ID3 tags and manual corrections take precedence over hints.
 const artists=[
   ['Funk brasileño',/^(mc (gu|le|ka|lu|ja|ig|ry|gw|li|sa|jv|do|men|bo|gp)|dj (guuga|japa nk|biel do|oreia|gu\b)|cjnobeat|pedro sampaio|jirayauai|bielzin)/],
   ['Psytrance',/\b(astrix|ace ventura|chapeleiro|liquid soul|infected mushroom|groundbass|captain hook|gorovich|alienatic|dual vision|animato|starlab)\b/],
@@ -69,8 +69,9 @@ const themes=[
  ['Ritmos tropicales','Cumbia','Salsa','Merengue','Bachata'],['Guarania y polca','Guarania','Polca'],
  ['Guitarras','Rock'],['Pop en rotación','Pop','Synthpop']
 ]
-export function suggest(tracks,favs=[],recents=[]){
-  const eligible=tracks.filter(t=>t.suggest)
+export function suggest(tracks,favs=[],recents=[],dislikes=[]){
+  const blocked=new Set(dislikes)
+  const eligible=tracks.filter(t=>t.suggest&&!blocked.has(t.id))
   const out=[],seen=new Set(),genres=new Map(),performers=new Map()
   const index=new Map(eligible.map(t=>[t.id,t]))
   function push(id,name,reason,items,min=2){

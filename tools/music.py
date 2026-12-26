@@ -5,6 +5,7 @@ from subprocess import run
 import numpy as np
 from scipy.signal import butter,sosfilt,fftconvolve
 import json
+import sys
 dest=Path(__file__).resolve().parent.parent/'public'
 (dest/'audio').mkdir(exist_ok=True)
 songs=[
@@ -52,6 +53,8 @@ def tone(m,kind,d):
     return y.astype('f')
 manifest=[]
 for i,(name,artist,album,bpm,bars,trans,art,style) in enumerate(songs):
+    if '--missing' in sys.argv and (dest/f'audio/{i}.mp3').exists():
+        continue
     print(i,name,flush=True)
     beat=60/bpm; rand=np.random.default_rng(403+i);airy=style=='air';dance=style in ('house','drive')
     n=int((bars*4*beat+2.0)*S)
@@ -119,4 +122,5 @@ for i,(name,artist,album,bpm,bars,trans,art,style) in enumerate(songs):
     path=dest/f'audio/{i}.mp3'
     run(['ffmpeg','-loglevel','error','-y','-f','f32le','-ar',str(S),'-ac','2','-i','pipe:0','-c:a','libmp3lame','-b:a','96k','-id3v2_version','3','-metadata','title='+name,'-metadata','artist='+artist,'-metadata','album='+album,str(path)],input=audio.T.astype('<f').tobytes(),check=True)
     manifest.append(dict(id='o'+str(i),title=name,artist=artist,album=album,duration=n/S,cover=f'img/art{art}.webp',url=f'audio/{i}.mp3',demo=True))
-(dest/'samples.js').write_text('export const samples = '+json.dumps(manifest,indent=2,ensure_ascii=False)+';\n',encoding='utf-8')
+if '--missing' not in sys.argv:
+    (dest/'samples.js').write_text('export const samples = '+json.dumps(manifest,indent=2,ensure_ascii=False)+';\n',encoding='utf-8')

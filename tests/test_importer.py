@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mutagen.id3 import APIC, ID3, TIT2, TPE1, TALB, TCON
+from mutagen.id3 import APIC, ID3, TIT2, TPE1, TALB, TCON, TDRC, TBPM
 
 # 16x16 black JPEG generated with ffmpeg, no external data.
 JPEG = base64.b64decode(
@@ -53,6 +53,15 @@ class Preflight(unittest.TestCase):
                 tags.add(frame(encoding=3, text=value))
         tags.save(path)
         return path
+
+    def test_year_and_tempo_from_id3(self):
+        source = self.mp3("Grupo - Tema", "Tema", "Grupo")
+        tags = ID3(source)
+        tags.add(TDRC(encoding=3, text="2004"))
+        tags.add(TBPM(encoding=3, text="96"))
+        tags.save(source, v2_version=4)
+        track = app["read_info"](source)[2]
+        self.assertEqual((track["year"], track["bpm"]), (2004, 96))
 
     def upload(self, path):
         raw = path.read_bytes()

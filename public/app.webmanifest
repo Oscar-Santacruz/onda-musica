@@ -1,1 +1,84 @@
-{"id":"/","name":"Música","short_name":"Música","start_url":"/","scope":"/","display":"standalone","background_color":"#101011","theme_color":"#101011","lang":"es","icons":[{"src":"/img/onda-192.png","sizes":"192x192","type":"image/png"},{"src":"/img/onda.png","sizes":"512x512","type":"image/png"}]}
+{
+  "id": "/",
+  "name": "Música",
+  "short_name": "Música",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101011",
+  "theme_color": "#101011",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "/img/onda-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/img/onda.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Minirreproductor",
+      "url": "/?mini=1",
+      "icons": [{"src": "/img/onda-192.png", "sizes": "192x192", "type": "image/png"}]
+    },
+    {
+      "name": "Dispositivos",
+      "url": "/?dispositivos=1",
+      "icons": [{"src": "/img/onda-192.png", "sizes": "192x192", "type": "image/png"}]
+    },
+    {
+      "name": "Modo auto",
+      "url": "/?auto=1",
+      "icons": [
+        {
+          "src": "/img/onda-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "En este dispositivo",
+      "url": "/?descargas=1",
+      "icons": [
+        {
+          "src": "/img/onda-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Modo reloj",
+      "url": "/?reloj=1",
+      "icons": [
+        {
+          "src": "/img/onda-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Control remoto",
+      "url": "/?dispositivos=1",
+      "icons": [
+        {
+          "src": "/img/onda-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "description": "Escuchá tus MP3 y el catálogo de Música, en casa o en movimiento.",
+  "categories": [
+    "music",
+    "entertainment"
+  ]
+}
