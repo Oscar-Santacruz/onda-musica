@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="acoustic.css?v=__RELEASE__">
 <link rel="stylesheet" href="mini.css?v=__RELEASE__">
 <link rel="stylesheet" href="easy.css?v=__RELEASE__">
+<link rel="stylesheet" href="list-search.css?v=__RELEASE__">
+<link rel="stylesheet" href="automatic.css?v=__RELEASE__">
 <script type="module" src="app.js?v=__RELEASE__"></script>
 </head>
 <body data-release="__RELEASE__" data-dj-voice="__VOICE_MODE__" data-radio-ai="__RADIO_MODE__" data-catalog="__PUBLIC_MODE__" data-account-name="__ACCOUNT_NAME__" data-profile="__PROFILE_KEY__" data-logout="__SIGN_OUT__" data-requests-login="__REQUESTS_LOGIN__" data-devices-login="__DEVICES_LOGIN__" data-zip-login="__ZIP_LOGIN__" data-session="__ONDA_SESSION__" data-login="__ONDA_LOGIN__" data-correction-login="__CORRECTION_LOGIN__" data-alias-login="__ALIAS_LOGIN__" data-pc-login="__PC_LOGIN__" data-feed-login="__FEED_LOGIN__" data-bulk-login="__BULK_LOGIN__" data-yt-login="__ONDA_YOUTUBE_LOGIN__">
@@ -37,7 +39,7 @@
     <header>
       <button class="brand mobile" data-action="home" aria-label="Música, ir al inicio"><img src="icon.svg" alt=""><span>Música<small class="release">v__RELEASE__</small></span></button>
       <form class="search" role="search">
-        <i data-icon="search"></i><input type="search" enterkeyhint="search" autocapitalize="none" autocomplete="off" id="query" aria-label="Buscar música" placeholder="Buscar canciones, artistas o álbumes">
+        <i data-icon="search"></i><input type="search" enterkeyhint="search" autocapitalize="none" autocomplete="off" id="query" aria-label="Buscar canciones, artistas, álbumes, géneros, años o playlists" placeholder="Buscar en toda la música">
         <button type="button" class="ico" id="clear-search" data-action="clear" data-icon="close" aria-label="Cerrar búsqueda" hidden></button>
         <kbd>/</kbd>
       </form>

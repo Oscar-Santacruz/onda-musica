@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {simpleStart,isSimple,matchesList,resolvePublicLists} from '../public/easy.js'
+import {simpleStart,isSimple,initialHome,matchesList,resolvePublicLists} from '../public/easy.js'
 import {personalMusic} from '../public/personal.js'
 
 const code=crypto.randomUUID(),first=crypto.randomUUID(),second=crypto.randomUUID()
@@ -17,7 +17,11 @@ function mount(options={}){
 }
 
 test('El inicio sencillo respeta los enlaces a las demás herramientas y busca sin tildes',()=>{
-  assert.ok(isSimple({page:'home'}))
+  assert.ok(!isSimple({page:'home'}))
+  assert.ok(!isSimple(initialHome('')))
+  assert.ok(!isSimple(initialHome('?completa=1')))
+  assert.ok(isSimple(initialHome('?simple=1')))
+  assert.ok(!isSimple(initialHome('?simple=0')))
   assert.ok(isSimple({page:'easy-list'}))
   for(const page of ['radio','djia','lists','motor','directory','playlist','stats'])assert.ok(!isSimple({page}))
   assert.ok(!isSimple({page:'home',tab:'full'}))
@@ -178,4 +182,72 @@ test('La lista carga solo las portadas próximas, libera el observador y admite 
     if(before===undefined)delete globalThis.IntersectionObserver
     else globalThis.IntersectionObserver=before
   }
+})
+
+function screen(t,root=null){
+  const win=globalThis.window,doc=globalThis.document
+  globalThis.window={scrollY:4}
+  globalThis.document={getElementById:id=>id==='easy-start'?root:null}
+  t.after(()=>{
+    if(win===undefined)delete globalThis.window
+    else globalThis.window=win
+    if(doc===undefined)delete globalThis.document
+    else globalThis.document=doc
+  })
+}
+test('Tocar la portada pide audio antes de navegar. Entrar de nuevo no pausa y Ver canciones solo navega',t=>{
+  screen(t)
+  const calls=[]
+  let on=false
+  const start=mount({open:(...args)=>calls.push(['open',...args]),play:(...args)=>calls.push(['play',...args]),
+    output:()=>({playing:on}),context:()=>on})
+  const html=start.view({...data,scopes:{}})
+  assert.ok(html.includes('data-action="easy-enter"'))
+  start.action('easy-enter',code)
+  on=true
+  start.action('easy-enter',code)
+  on=false
+  start.action('easy-list',code)
+  assert.deepEqual(calls,[['play','public-'+code,null],...Array(3).fill(['open','easy-list',code])])
+})
+test('El reproductor central de Ver canciones elige la lista en pantalla, respeta No me gusta y conserva una salida activa',t=>{
+  const calls=[],toggle={dataset:{},setAttribute(k,v){this[k]=v}}
+  const time={},now={dataset:{}},route={classList:{toggle(){}},querySelector:()=>({}),setAttribute(){}}
+  const dock={hidden:true,querySelectorAll:()=>[],querySelector:s=>({'.eh-current':now,'#eh-time':time,'.eh-output':route})[s]}
+  screen(t,{querySelectorAll:()=>[],querySelector:s=>s==='#eh-dock'?dock:toggle})
+  const p={playing:false,track:{id:'anterior',title:'Otro tema'},elapsed:27}
+  const start=mount({play:(...args)=>calls.push(args),output:()=>p,allowed:id=>id!==songs[1].id})
+  const html=start.view({...data,scopes:{},page:'easy-list',key:code})
+  assert.match(html,/id="eh-toggle"/)
+  start.sync()
+  assert.equal(dock.hidden,false)
+  assert.equal(time.hidden,true)
+  assert.equal(toggle['aria-label'],'Reproducir Tema uno')
+  start.action(toggle.dataset.action,toggle.dataset.id,toggle)
+  assert.deepEqual(calls,[['public-'+code,null]])
+  p.playing=true;p.remote=true;p.name='Teléfono'
+  start.sync()
+  assert.equal(toggle.dataset.action,'toggle')
+  assert.equal(toggle['aria-label'],'Pausar Otro tema')
+  assert.equal(time.hidden,false)
+  assert.equal(calls.length,1)
+})
+test('La galería completa entra en la misma sesión y arranca con los IDs recién resueltos',t=>{
+  screen(t)
+  const calls=[]
+  const start=mount({open:(page,key)=>start.view({...data,scopes:{},page,key}),play:(...args)=>calls.push(args)})
+  start.action('easy-enter',code,{dataset:{publicList:code}})
+  assert.deepEqual(calls,[['public-'+code,null]])
+})
+test('Una lista de 2800 temas crea 60 filas al entrar y permite reproducir la cola completa',t=>{
+  screen(t)
+  const scopes={},start=mount()
+  const ids=Array.from({length:2800},(_,i)=>i%2?first:second)
+  const render=()=>start.view({...data,scopes,page:'easy-list',key:code,state:{...data.state,pages:[{...example,count:ids.length,ids}]}})
+  const html=render()
+  assert.equal(html.match(/data-easy-slot=/g).length,60)
+  assert.equal(scopes['public-'+code].length,2800)
+  assert.match(html,/Ver más canciones/)
+  start.action('easy-more')
+  assert.equal(render().match(/data-easy-slot=/g).length,120)
 })

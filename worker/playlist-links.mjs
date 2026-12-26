@@ -76,7 +76,8 @@ export async function playlistInfo(db,code){
   if(!validCode(code))return null
   const {results}=await sql(db,`WITH target AS MATERIALIZED (${oneList})
     SELECT json_extract(t.list,'$.name') AS name,s.key AS position,s.value AS song,
-      m.title,m.artist,m.duration,m.revision,m.artwork IS NOT NULL AS art
+      m.title,m.artist,m.duration,m.revision,m.artwork IS NOT NULL AS art,
+      CASE WHEN m.catalog_code<>'' THEN m.genre END AS genre
     FROM target t LEFT JOIN json_each(t.list,'$.ids') s
     LEFT JOIN music m ON ${joinSong('s.value')} ORDER BY s.key`,code).all()
   if(!results.length)return null
@@ -86,7 +87,7 @@ export async function playlistInfo(db,code){
       if(!r.revision)return /^o[0-8]$/.test(r.song)?{sample:r.song}:null
       const tag=await mediaTag(code,r.revision)
       const path='/api/listas/'+code+'/'+r.position+'/'+tag
-      return {title:r.title,artist:r.artist,duration:r.duration,
+      return {title:r.title,artist:r.artist,duration:r.duration,...(r.genre?{genre:r.genre}:{}),
         source:path+'/audio',cover:r.art?path+'/cover':''}
     }))
     tracks.push(...rows.filter(Boolean))

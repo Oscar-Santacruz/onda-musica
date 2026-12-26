@@ -1,3 +1,5 @@
+import {playlistFilter} from './list-search.js?v=33'
+import {streamWatch} from './stream-watch.js?v=31'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {requestPlayback,bindTimeline,listenKeys} from './audio-system.js?v=18'
 import {danceClip} from './puppies.js?v=14'
@@ -7,7 +9,7 @@ const $=s=>document.querySelector(s)
 const audio=$('audio'),play=$('#play'),seek=$('[type=range]'),elapsed=$('#elapsed'),total=$('#total')
 const hint=$('[role=status]'),share=$('#share'),copy=$('#copy'),fallback=$('#fallback')
 const focus=playbackFocus(()=>{
-  audio.pause()
+  reset();audio.pause()
   hint.textContent='Pausado. La música sigue en otra pestaña.'
 })
 followAudio(audio,focus)
@@ -23,7 +25,24 @@ url.searchParams.set(key,new URL(location.href).searchParams.get(key))
 const cover=$('.cover'),title=$('#title'),artist=$('#artist')
 if(playlist)nearbyCovers(document)
 const initial=rows.map((_,i)=>i)
-let order=initial.slice(),index=0,repeat=false,shuffle=false
+let selection=initial,queue=initial,order=initial.slice(),index=0,repeat=false,shuffle=false
+function setOrder(current,ids=selection){
+  queue=ids
+  order=queue.slice()
+  if(!shuffle)return
+  const pos=order.indexOf(current)
+  if(pos>=0)order.splice(pos,1)
+  for(let i=order.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1))
+    const tmp=order[i];order[i]=order[j];order[j]=tmp
+  }
+  if(pos>=0)order.unshift(current)
+}
+function choose(i){
+  if(selection!==queue)setOrder(i)
+  if(i===index&&!audio.ended)toggle()
+  else select(i)
+}
 const shareCounts=$('#share-counts')
 if(shareCounts){
   shareCounts.checked=enabled()
@@ -46,6 +65,7 @@ function state(){
   puppy()
   const on=!audio.paused&&!audio.ended
   play.classList.toggle('playing',on)
+  play.disabled=playlist&&!on&&!selection.length
   play.setAttribute('aria-label',on?'Pausar':'Reproducir')
   if(playlist)rows[index].classList.toggle('playing',on)
   if('mediaSession' in navigator)try{navigator.mediaSession.playbackState=on?'playing':'paused'}catch{}
@@ -61,19 +81,78 @@ function timeline(){
   total.textContent=clock(n)
   seek.style.setProperty('--pos',100*(+seek.value)/n+'%')
 }
-const failed=()=>{state();hint.textContent=playlist?'No se pudo reproducir. Volvé a abrir el enlace para actualizar la playlist.':'No se pudo reproducir. Revisá la conexión o si el enlace sigue activo.'}
+let ticket=0,intended=false,resume=0,lastPosition=0,reload=false
+function reset(){
+  ticket++
+  intended=false
+  watch.stop()
+  focus.release('audio')
+  play.setAttribute('aria-busy','false')
+}
+function failed(){
+  reload=true
+  reset()
+  audio.pause()
+  state()
+  hint.textContent=playlist?'No se pudo cargar. Tocá Reproducir o elegí otra canción.':'No se pudo cargar. Tocá Reproducir o revisá el enlace.'
+}
+const watch=streamWatch(audio,{
+  canRetry:()=>intended&&!focus.superseded,
+  retry:()=>{
+    resume=audio.currentTime||lastPosition
+    start(true)
+  },
+  failed,
+  state:value=>{
+    hint.textContent=value==='retrying'?'Reconectando…':value?'Cargando audio…':''
+    play.setAttribute('aria-busy',String(!!value))
+  }
+})
 for(const event of ['playing','pause','ended','play'])audio.addEventListener(event,state)
 for(const event of ['durationchange','loadedmetadata','timeupdate','seeked','ended'])audio.addEventListener(event,timeline)
-audio.addEventListener('error',failed)
-async function start(){
-  hint.textContent=''
-  if(audio.error)audio.load()
+audio.addEventListener('timeupdate',()=>{if(audio.readyState&&audio.currentTime>0)lastPosition=audio.currentTime})
+audio.addEventListener('loadedmetadata',()=>{
+  if(resume>0&&Number.isFinite(audio.duration)&&resume<audio.duration-.2)moveTo(resume)
+  resume=0
+})
+audio.addEventListener('pause',()=>{
+  if(audio.paused&&!audio.error&&!audio.ended&&intended){
+    reset()
+    if(hint.textContent==='Cargando audio…'||hint.textContent==='Reconectando…')hint.textContent=''
+  }
+})
+audio.addEventListener('error',()=>{
+  if(!audio.error||!intended)return
+  if(audio.error.code===2)watch.fail()
+  else failed()
+})
+async function start(retrying=false){
+  const token=++ticket
+  if(retrying===true||audio.error||reload){
+    reload=false
+    if(!resume)resume=lastPosition
+    audio.load()
+  }
   requestPlayback()
   focus.arm('audio')
-  try{await audio.play()}catch(e){if(e.name!=='AbortError'){focus.release('audio');failed()}}
+  intended=true
+  watch.begin(retrying===true)
+  try{await audio.play()}catch(e){
+    if(token!==ticket)return
+    if(e.name==='NetworkError'||audio.error?.code===2)watch.fail()
+    else if(e.name==='NotAllowedError'){
+      reset();state();hint.textContent='Tocá Reproducir para iniciar el audio.'
+    }else if(e.name==='AbortError'){reset();state();hint.textContent=''}
+    else failed()
+  }
 }
 function toggle(){
-  if(!audio.paused&&!audio.ended){audio.pause();return}
+  if(!audio.paused&&!audio.ended){reset();audio.pause();hint.textContent='';return}
+  if(playlist&&selection!==queue){
+    if(!selection.length)return
+    setOrder(index)
+    if(!order.includes(index)){select(order[0]);return}
+  }
   if(playlist&&audio.ended&&index===order.at(-1)){select(order[0]);return}
   start()
 }
@@ -104,6 +183,7 @@ function mediaInfo(){
 function select(i){
   const row=rows[i]
   if(!row)return
+  reset();resume=0;lastPosition=0;reload=false
   audio.dispatchEvent(new Event('musica-change'))
   const last=rows[index]
   last.removeAttribute('aria-current')
@@ -133,7 +213,24 @@ function step(delta,automatic=false){
   select(order[(pos+order.length)%order.length])
 }
 if(playlist){
-  rows.forEach((row,i)=>row.onclick=()=>i===index&&!audio.ended?toggle():select(i))
+  const find=$('#listen-find')
+  if(find){
+    const filter=playlistFilter()
+    const songs=rows.map((row,id)=>({id,genre:row.dataset.genre,duration:+row.dataset.duration,title:row.querySelector('b').textContent,artist:row.querySelector('.labels span').textContent}))
+    filter.open('shared',songs,{automatic:true})
+    find.innerHTML=filter.markup()
+    filter.bind(find,(shown,launch)=>{
+      selection=filter.active?shown.map(t=>t.id):initial
+      const ids=new Set(selection)
+      rows.forEach((row,i)=>{row.parentElement.hidden=!ids.has(i)})
+      play.disabled=!selection.length&&audio.paused
+      if(launch&&selection.length){
+        setOrder(selection[0])
+        select(order[0])
+      }
+    })
+  }
+  rows.forEach((row,i)=>row.onclick=()=>choose(i))
   $('#prev').onclick=()=>step(-1)
   $('#next').onclick=()=>step(1)
   audio.addEventListener('ended',()=>{
@@ -148,14 +245,7 @@ if(playlist){
   $('#shuffle').onclick=e=>{
     shuffle=!shuffle
     e.currentTarget.setAttribute('aria-pressed',String(shuffle))
-    order=initial.slice()
-    if(!shuffle)return
-    order.splice(index,1)
-    for(let i=order.length-1;i>0;i--){
-      const j=Math.floor(Math.random()*(i+1))
-      const tmp=order[i];order[i]=order[j];order[j]=tmp
-    }
-    order.unshift(index)
+    setOrder(index,selection.includes(index)?selection:queue)
   }
   if(rows.length===1)for(const id of ['#prev','#next','#shuffle'])$(id).disabled=true
   listenKeys({nexttrack:()=>step(1),previoustrack:()=>step(-1)})

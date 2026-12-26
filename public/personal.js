@@ -64,7 +64,7 @@ export function personalMusic({request,guest,prefs,enabled,tracks,esc,art,cmd,bt
       <div class="public-grid">${pages.map(l=>{
         const songs=l.ids.map(id=>byCode.get(id)).filter(Boolean)
         const covers=[...songs.filter(t=>t.cover),...songs.filter(t=>!t.cover)].slice(0,4)
-        return `<a href="/?lista=${encodeURIComponent(l.code)}" class="public-item" aria-label="Abrir ${h(l.name)}">
+        return `<a href="/?lista=${encodeURIComponent(l.code)}" class="public-item" data-public-list="${h(l.code)}" aria-label="Abrir y escuchar ${h(l.name)}">
           <span class="public-art ${covers.length<4?'single':''}">${(covers.length===4?covers:[covers[0]||l]).map(t=>art(t)).join('')}</span>
           <span class="meta"><b>${h(l.name)}</b><span>${l.count} ${l.count===1?'canción':'canciones'}</span></span>${icon('right',17)}</a>`
       }).join('')}</div>${next!==null?btn('public-more','Ver más playlists','list'):''}</section>`
