@@ -1,5 +1,5 @@
 import {searchWords,matchesPlaylist} from './search.js?v=32'
-import {playlistFilter} from './list-search.js?v=32'
+import {playlistFilter} from './list-search.js?v=33'
 import {nearbyCovers} from './nearby-covers.js?v=30'
 import {scoped} from './account.js?v=11'
 import {icon} from './icons.js?v=24'
@@ -81,6 +81,7 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
     ${!lists.length&&!state.problem?(!state.loaded||state.browsing?
       '<p class="eh-message" role="status">Buscando listas públicas…</p>':
       `<div class="eh-message">Todavía no hay listas públicas. <button class="eh-light" ${cmd('directory')}>Ver canciones públicas</button></div>`):''}
+    <button class="eh-light am-easy" ${cmd('automaticas')}>${icon('wave',21)}Playlists automáticas ${icon('right',20)}</button>
     <ul class="eh-grid" aria-label="Listas públicas">${lists.map((l,i)=>tile(l,i,loading)).join('')}</ul>
     <div class="eh-message" id="eh-empty" ${filtered||!lists.length?'hidden':''}>No hay listas que coincidan. <button class="eh-light" ${cmd('easy-clear')}>Ver todas</button></div>
     <div class="eh-sr" id="eh-results" role="status"></div>
@@ -129,7 +130,7 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
     const i=lists.findIndex(l=>l.code===key)
     detailList=page==='easy-list'?lists[i]:null
     if(detailList?.ready){
-      const songs=finder.open(detailList.code,detailList.songs)
+      const songs=finder.open(detailList.code,detailList.songs,{automatic:true,dislikes:detailList.songs.filter(t=>!allowed(t.id)).map(t=>t.id)})
       detailList={...detailList,songs}
       slots[detailList.scope]=songs.map(t=>t.id)
     }
@@ -226,7 +227,7 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
     stopCovers=nearbyCovers(root)
     const input=root?.querySelector('#eh-search')
     if(input)input.oninput=filter
-    if(detailList?.ready)finder.bind(root,songs=>{
+    if(detailList?.ready)finder.bind(root,(songs,launch)=>{
       detailList={...detailList,songs}
       slots[detailList.scope]=songs.map(t=>t.id)
       limit=60
@@ -235,6 +236,7 @@ export function simpleStart({esc:h,cmd,art,guest,login,version,storage,output,co
       stopCovers?.()
       stopCovers=nearbyCovers(results)
       sync()
+      if(launch&&songs.length&&!(output().playing&&context(detailList.scope)))action('easy-play',detailList.scope)
     })
     if(info){
       const el=document.getElementById(info.id)

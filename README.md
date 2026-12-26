@@ -1,6 +1,8 @@
 # Música
 
-Reproductor web de MP3 con playlists públicas, radio personalizada, sesiones Jam con QR, análisis de audio local y control entre dispositivos. Esta edición de desarrollo corresponde a Música v32.
+Reproductor web de MP3 con playlists públicas, radio personalizada, sesiones Jam con QR, análisis de audio local y control entre dispositivos. Esta edición de desarrollo corresponde a Música v33.
+
+Las **Playlists automáticas** (`/?automaticas=1`) reúnen dos o más temas distintos por estilo o artista, incluidas colaboraciones. Se recalculan con el catálogo y las exclusiones de cada oyente. Usá **Fijar en inicio** en este equipo o abrí el selector dentro de una playlist para limitarlo a sus temas. El género se estima si falta la etiqueta.
 
 La app abre en la **vista completa**. El buscador reúne canciones, artistas, álbumes, playlists, géneros y años. Usá las pestañas para limitar los resultados. En el catálogo y en cada playlist podés combinar texto y artista sin interrumpir la reproducción. Los enlaces compartidos permiten filtrar los títulos y artistas de esa lista.
 

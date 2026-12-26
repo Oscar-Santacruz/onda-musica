@@ -1,8 +1,10 @@
 import {acousticPanel} from './acoustic-panel.js?v=28'
 import {acousticSamples} from './acoustic-samples.js?v=26'
 import {personalMusic} from './personal.js?v=31'
-import {simpleStart,isSimple,initialHome,resolvePublicLists} from './easy.js?v=32'
-import {playlistFilter} from './list-search.js?v=32'
+import {simpleStart,isSimple,initialHome,resolvePublicLists} from './easy.js?v=33'
+import {playlistFilter} from './list-search.js?v=33'
+import {mixCache} from './automatic.js?v=33'
+import {mixShelf} from './mix-shelf.js?v=33'
 import {createStats} from './stats.js?v=25'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {loadDirectory,readPublicTracks,rate,needsCatalog} from './directory.js?v=30'
@@ -23,12 +25,12 @@ import {reviewCorrections} from './corrections.js?v=11'
 import {reviewContribution} from './contribute-all.js?v=16'
 import {preflight,MetadataError} from './metadata.js?v=10'
 import {importFolder} from './batch.js?v=25'
-import {clean,filterSongs,searchMusic,searchLists,matchesLink} from './search.js?v=32'
+import {clean,filterSongs,searchMusic,searchLists,matchesLink,matchesText,searchWords} from './search.js?v=32'
 import {samples as originalSamples} from './samples.js'
 const samples=originalSamples.map(t=>({...t,acoustic:acousticSamples[t.id]}))
 import {Player} from './player.js?v=31'
 import {catalog,suggest,genreOptions} from './discover.js?v=14'
-import {musicLink,readRoute} from './links.js?v=9'
+import {musicLink,readRoute} from './links.js?v=33'
 import {openMixer} from './mixer.js?v=26'
 import {requestBoard} from './requests.js?v=11'
 import {deviceControls} from './devices.js?v=24'
@@ -84,7 +86,34 @@ function save(){
   try{localStorage.setItem(scoped('onda-library'),JSON.stringify(prefs))}
   catch{toast('Este navegador no permite guardar tus preferencias.')}
 }
-const listFinder=playlistFilter()
+const listFinder=playlistFilter(),automaticShelf=mixShelf(),indexMixes=mixCache()
+const automaticLists=()=>indexMixes(byId,prefs.dislikes)
+const pinnedKey='automatic-playlists'
+let pinned=[]
+try{
+  const keys=JSON.parse(deviceStore?.getItem(pinnedKey)||'[]')
+  if(Array.isArray(keys))pinned=keys.filter(k=>typeof k==='string')
+}catch{}
+function pinAutomatic(key){
+  if(!automaticLists().some(g=>g.id===key))return
+  const remove=pinned.includes(key)
+  pinned=remove?pinned.filter(k=>k!==key):[key,...pinned]
+  let saved=false
+  try{if(deviceStore){deviceStore.setItem(pinnedKey,JSON.stringify(pinned));saved=true}}catch{}
+  render(true)
+  toast(remove?'Se quitó del inicio.':saved?'Fijada en el inicio de este equipo.':'Fijada durante esta sesión.')
+}
+function autoSection(full=false){
+  const groups=automaticLists()
+  if(!groups.length){
+    if(!full)return ''
+    if(catalogBusy||!libraryLoaded)return '<p class="feed-notice" role="status">Cargando playlists automáticas…</p>'
+    return empty('Playlists automáticas','Aparecen cuando hay dos canciones distintas de un mismo estilo o artista.','list','library','Ver biblioteca')
+  }
+  const pins=full?[]:pinned.map(id=>groups.find(g=>g.id===id)).filter(Boolean)
+  const links=pins.length?`<div class="am-pins" aria-label="Playlists fijadas">${pins.map(g=>btn('automatic',g.name,'play',g.id)).join('')}</div>`:''
+  return links+automaticShelf.view(groups,{layout:full?'browser':'preview',art,pinned,tab:view.tab})
+}
 let toastTimer, slide=0, view=initialHome(location.search), searchReturn=null, modal='', pending, busy=false
 let userTracks=[], avail=[], byId=new Map(), scopes={}, groups=[], heroes=[], dataReady=false
 const sharedCache=new Map()
@@ -189,7 +218,7 @@ function heart(id){
 }
 function nav(){
   const tabs=[['home','Inicio','home'],['library','Mi biblioteca','library'],['favorites','Favoritos','heart'],['community','Comunidad','community'],['recent','Recientes','history'],['stats','Estadísticas','stats'],['motor','Motor de sonido','wave']]
-  const current=view.page==='directory'?'library':view.page==='suggestion'?'lists':view.page==='requests'?'community':['group','hero'].includes(view.page)?'library':['playlist','public-list'].includes(view.page)?'lists':view.page
+  const current=view.page==='directory'?'library':view.page==='suggestion'?'lists':view.page==='requests'?'community':['group','hero'].includes(view.page)?'library':['playlist','public-list','automaticas','automatic'].includes(view.page)?'lists':view.page
   function entry([id,name,g],mobile){
     const active=id===current
     return `<button class="nav-item ${mobile?'':'nav'} ${active?'active':''}" ${cmd(id)} ${active?'aria-current="page"':''}>${icon(g,mobile?21:22,active&&['home','favorites'].includes(id))}${mobile&&id==='library'?'Biblioteca':name}</button>`
@@ -212,10 +241,11 @@ function go(page,key='',tab='',replace=false){
   if(page==='taste')personal.refresh(true)
   if(page==='motor')motor.select(key)
   if(page==='lists')personal.browse(false,true)
-  if(page==='playlist'||page==='public-list')listFinder.open('',[])
+  if(['playlist','public-list','automatic'].includes(page))listFinder.open('',[])
   if(page==='radio'||page==='djia')personal.refresh()
-  if(page==='directory')refreshDirectoryIfStale()
+  if(page==='directory'||page==='automaticas')refreshDirectoryIfStale()
   const target=page==='home'&&tab==='simple'?'/?simple=1':page==='easy-list'||page==='public-list'?'/?lista='+encodeURIComponent(key):
+    page==='automaticas'?'/?automaticas=1':page==='automatic'?musicLink(location.origin,page,key):
     page==='stats'?'/?estadisticas=1'+analytics.audienceQuery+(key?'&tema='+encodeURIComponent(key):''):['playlist','track','suggestion','shared'].includes(page)?musicLink(location.origin,page,key):
     page==='party'&&key?'/?jam='+encodeURIComponent(key):page==='radio'&&key?'/?radio='+encodeURIComponent(key):
     page==='library'&&tab==='category'?'/?generos=1':({motor:'/?motor=1',taste:'/?gustos=1',directory:'/?catalogo=1',party:'/?fiesta=1',djia:'/?djia=1',radio:'/?radio=1',requests:'/?pedidos=1',lists:'/?listas=1',community:'/?comunidad=1'}[page]||'/')
@@ -249,7 +279,10 @@ function searchUI(){
 }
 function librarySearch(q){
   const shelves=personal.publicLists()
+  const words=searchWords(q)
+  const hits=words.length?automaticLists().filter(g=>matchesText(g.name,words)):[]
   const matches=searchLists(lists(),shelves.pages,q)
+  for(const g of hits)matches.push({id:g.id,automatic:true,name:g.name,count:g.ids.length})
   const result=searchMusic(avail,q,get,{
     savedVideo:linked.items.some(item=>matchesLink(item.name,q)),savedList:matches.length>0,
     pending:!libraryLoaded||catalogBusy||shelves.browsing||shelves.next!==null&&!shelves.problem,
@@ -273,9 +306,9 @@ function searchShelves(items,showAll){
   return `<section class="find-shelves" aria-label="Playlists encontradas"><div class="head-row"><h2>Playlists</h2>
     ${shown.length<items.length?`<button class="text-btn" ${cmd('search-tab','lists')}>Ver todas (${items.length})</button>`:''}</div>
     <div class="public-grid">${shown.map(l=>{
-      const content=`<span class="find-icon">${icon('list',23)}</span><span class="meta"><b>${esc(l.name)}</b><span>${l.code?'Pública':'Mi playlist'} · ${count(l.count)}</span></span>${icon('right',17)}`
+      const content=`<span class="find-icon">${icon('list',23)}</span><span class="meta"><b>${esc(l.name)}</b><span>${l.automatic?'Automática':l.code?'Pública':'Mi playlist'} · ${count(l.count)}</span></span>${icon('right',17)}`
       return l.code?`<a class="public-item" href="/?lista=${encodeURIComponent(l.code)}" data-public-list="${esc(l.code)}">${content}</a>`:
-        `<button class="public-item" ${cmd('playlist',l.id)}>${content}</button>`
+        `<button class="public-item" ${cmd(l.automatic?'automatic':'playlist',l.id)}>${content}</button>`
     }).join('')}</div></section>`
 }
 function searchOption(result,term){
@@ -677,7 +710,7 @@ function home(){
   const disliked=new Set(prefs.dislikes)
   scopes.rail=[...new Set([...visible(prefs.recents),...visible(prefs.favs),...avail])].filter(id=>!disliked.has(id)).slice(0,24)
   const ordered=userTracks.length||directory.length?avail:[...avail.slice(6),...avail.slice(0,6)]
-  return `${hero()}${back}${studioStrip(icon)}${personal.section(scopes,true)}${suggestions(true)}${linkedSection('home')}
+  return `${hero()}${back}${autoSection()}${studioStrip(icon)}${personal.section(scopes,true)}${suggestions(true)}${linkedSection('home')}
   ${scopes.rail.length?`<section class="home-block">
     <div class="head-row"><h2>En rotación</h2><div class="actions rail-actions">
       ${ib('rail','Anteriores','left','-1','circle',17)}${ib('rail','Siguientes','right','1','circle',17)}
@@ -755,13 +788,29 @@ function collection(){
       nothing=empty('Historial vacío','Acá vas a encontrar las últimas canciones que escuchaste.','history','library','Ver biblioteca')
       break
     case 'lists':
-      return `<section class="page-head"><div class="head-row"><h1>Playlists</h1>${btn('create','Crear','plus','','primary')}</div>${!guest?'<p>Las playlists nuevas se publican al sincronizar los temas del catálogo. Podés ocultarlas desactivando su enlace.</p>':''}</section>`+personal.gallery()+suggestions()+linkedSection('lists')+(lists().length?`<section class="mp3-lists"><h2>Mis playlists de MP3</h2>${tiles(lists(),page)}</section>`:'')
+      return `<section class="page-head"><div class="head-row"><h1>Playlists</h1>${btn('create','Crear','plus','','primary')}</div>${!guest?'<p>Las playlists nuevas se publican al sincronizar los temas del catálogo. Podés ocultarlas desactivando su enlace.</p>':''}</section>`+autoSection()+personal.gallery()+suggestions()+linkedSection('lists')+(lists().length?`<section class="mp3-lists"><h2>Mis playlists de MP3</h2>${tiles(lists(),page)}</section>`:'')
     case 'track':case 'shared':{
       const id=page==='shared'?'c-'+key:key
       const t=get(id)
       if(!t)return missingRoute(page,key)
       title=t.title;subtitle=page==='shared'?'Comunidad · '+t.artist:t.artist;ids=[id]
       extra=btn('copy-track','Copiar enlace','link',id)
+      break
+    }
+    case 'automaticas':return autoSection(true)
+    case 'automatic':{
+      const item=automaticLists().find(g=>g.id===key)
+      if(!item){
+        if(catalogBusy||!libraryLoaded)return '<p class="feed-notice" role="status">Cargando música…</p>'
+        return empty('Selección no disponible','Necesitás al menos dos temas de este artista o estilo en tu catálogo.','list','automaticas','Ver automáticas')
+      }
+      title=item.name
+      ids=item.ids
+      subtitle='Playlist automática · '+(item.type==='artista'?'Artista':'Estilo')
+      const kept=pinned.includes(key)
+      extra=btn('pin-automatic',kept?'Quitar del inicio':'Fijar en inicio',kept?'check':'plus',key)
+      if(ids.filter(id=>get(id)?.catalogCode).length>=2)extra+=ib('copy-automatic','Copiar enlace de la playlist automática','link',key,'circle')
+      extra+=btn('automaticas','Ver automáticas','list',item.type)
       break
     }
     case 'suggestion':{
@@ -830,9 +879,9 @@ function collection(){
       break
     }
   }
-  const filterable=ids.length&&['playlist','public-list','suggestion','directory'].includes(page)
+  const filterable=ids.length&&['playlist','public-list','automatic','suggestion','directory'].includes(page)
   if(filterable){
-    const filtered=listFinder.open(page+'-'+(key||''),ids.map(get))
+    const filtered=listFinder.open(page+'-'+(key||''),ids.map(get),{automatic:page==='playlist'||page==='public-list',dislikes:prefs.dislikes})
     const table=filtered.map(t=>t.id)
     const actions=btn('play-set','Reproducir','play','table','primary play-set')+ib('shuffle-set','Reproducción aleatoria','shuffle','table','circle')+
       (ids.length>1?btn('mixer','Mezclar','wave','table'):'')
@@ -863,11 +912,12 @@ function bindListFilter(){
     }
   }
   controls()
-  listFinder.bind(content,songs=>{
+  listFinder.bind(content,(songs,launch)=>{
     rowLimit=120
     results.innerHTML=rows(songs.map(t=>t.id))
     controls()
     syncControls()
+    if(launch&&songs.length&&!(player.playing&&isContext('table')))playSelection('table',false)
   })
 }
 function render(keep=false){
@@ -900,6 +950,9 @@ function render(keep=false){
   else if(view.page==='party')party.mount($('#studio'),view.key||'')
   else if(['radio','djia'].includes(view.page))dj.mount($('#studio'),view.page,view.key||'')
   if(!simple)bindListFilter()
+  if(!simple&&['home','lists','automaticas'].includes(view.page)){
+    automaticShelf.bind(content,g=>openPlaylist(g.id,'automatic'),tab=>go('automaticas','',tab))
+  }
   if(active){
     const el=document.getElementById(active.id)
     el?.focus({preventScroll:true})
@@ -967,7 +1020,7 @@ function openPlaylist(id,page='playlist'){
   if(scopes.table?.length&&!(player.playing&&isContext('table')))playSelection('table',false)
 }
 function mainToggle(){
-  if(!player.playing&&['playlist','public-list','directory','suggestion','search'].includes(view.page)){
+  if(!player.playing&&['playlist','public-list','automatic','directory','suggestion','search'].includes(view.page)){
     if(scopes.table?.length&&!isContext('table'))return playSelection('table',false)
     if(scopes.table?.length===0)return toast('No hay canciones con esos filtros.')
   }
@@ -1160,7 +1213,7 @@ function lessButton(id){
 }
 function refreshRatings(){
   dj.tasteChanged()
-  if(['favorites','home','hero','lists','suggestion','taste'].includes(view.page))render(true)
+  if(['favorites','home','hero','lists','suggestion','taste','automaticas','automatic','public-list','playlist','easy-list','search'].includes(view.page))render(true)
   current()
   all('.heart').forEach(b=>{if(b.dataset.id)b.outerHTML=heart(b.dataset.id)})
   all('.less').forEach(b=>{if(b.dataset.id)b.outerHTML=lessButton(b.dataset.id)})
@@ -1250,6 +1303,7 @@ async function copyMusicLink(page,key){
     else if(!t.cloud)note='MP3 local. Solo se abre en este navegador.'
   }else if(page==='playlist'&&findList(key)?.demo)note='Playlist de muestra.'
   else if(page==='yt')note='Se mantienen los permisos de YouTube.'
+  else if(page==='automatic')note='La selección se actualiza con el catálogo de quien abre el enlace.'
   else if(page==='suggestion')note='La selección depende de tu biblioteca.'
   const url=musicLink(location.origin,page,key)
   try{
@@ -1842,6 +1896,10 @@ function act(b){
     case 'playlist':openPlaylist(id);break
     case 'group':go('group',groups[id].ids[0],view.tab);break
     case 'album':case 'artist':go('group',id,a);break
+    case 'automaticas':go('automaticas','',id||'estilo');break
+    case 'automatic':openPlaylist(id,'automatic');break
+    case 'pin-automatic':pinAutomatic(id);break
+    case 'copy-automatic':copyMusicLink('automatic',id);break
     case 'simple':go('home','','simple');break
     case 'search-tab':{
       if(view.page!=='search')break
@@ -2178,6 +2236,7 @@ async function init(){
   if(launch.searchParams.get('dj')==='1'){if(!guest&&!libraryLoaded)await loading;mixer();return}
   if(launch.searchParams.get('catalogo')==='1'){go('directory','','',true);return}
   if(launch.searchParams.get('generos')==='1'){go('library','','category',true);return}
+  if(launch.searchParams.get('automaticas')==='1'){go('automaticas','','estilo',true);return}
   if(launch.searchParams.get('listas')==='1'){go('lists','','',true);return}
   if(launch.searchParams.get('pedidos')==='1'){board.show(true);return}
   if(launch.searchParams.get('dispositivos')==='1'){devicesDialog();return}
@@ -2214,7 +2273,7 @@ async function init(){
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&!dialog.open){
     refreshAccount()
-    if(view.page==='directory')refreshDirectoryIfStale()
+    if(['directory','automaticas','automatic'].includes(view.page))refreshDirectoryIfStale()
     if(view.page==='taste'||view.page==='home'&&!compactDirectory)personal.refresh()
     if(view.page==='lists'||isSimple(view)){
       personal.browse()
@@ -2226,7 +2285,7 @@ addEventListener('offline',()=>{if(view.page==='search')render(true)})
 addEventListener('online',()=>{
   if(view.page==='search')render(true)
   refreshAccount(true)
-  if(view.page==='directory'||isSimple(view)&&!compactDirectory)loadPublic()
+  if(['directory','automaticas','automatic'].includes(view.page)||isSimple(view)&&!compactDirectory)loadPublic()
   if(isSimple(view))personal.browse(false,true)
 })
 setInterval(()=>{if(!document.hidden&&!dialog.open)refreshAccount()},45000)
@@ -2595,7 +2654,7 @@ const counter=meter(localPlayer.audio,()=>{
   const recommended=tasteQueue&&tasteQueue.length===localPlayer.base.length&&tasteQueue.every((id,i)=>localPlayer.base[i]===id)
   const origin=party.active?'jam':dj.active==='djia'?'dj':dj.active||(recommended?'taste':'')||({
     home:'home',library:'library',favorites:'favorites',playlist:'playlist',group:'library',
-    directory:'catalog',community:'community',shared:'community',search:'search'
+    directory:'catalog',community:'community',shared:'community',search:'search',automatic:'playlist','public-list':'playlist'
   }[view.page]||'other')
   return {path:track.url||'/api/tracks/'+track.id+'/audio',context:origin,chosen,device:deviceMode(),via:track.url?'stream':'local'}
 })

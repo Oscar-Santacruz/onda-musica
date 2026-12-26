@@ -57,7 +57,7 @@ function player(t,playlist,demo){
 function playlistBody({name,tracks,demo}){
   const min=Math.round(tracks.reduce((sum,t)=>sum+t.duration,0)/60)
   const length=min<1?'Menos de 1 min':min<60?min+' min':Math.floor(min/60)+' h '+min%60+' min'
-  const rows=tracks.map((t,i)=>`<li><button class="song" data-source="${esc(t.source)}" data-duration="${Number(t.duration)}"${i===0?' aria-current="true"':''}>
+  const rows=tracks.map((t,i)=>`<li><button class="song" data-source="${esc(t.source)}"${t.genre?` data-genre="${esc(t.genre)}"`:''} data-duration="${Number(t.duration)}"${i===0?' aria-current="true"':''}>
     <span class="number" aria-hidden="true"><span>${i+1}</span>${icon('wave',20)}</span>
     ${t.cover?`<img alt="" loading="lazy" decoding="async" fetchpriority="low" width="46" height="46" ${i<4?'src':'data-cover'}="${esc(t.cover)}">`:`<span class="note">${icon('note',20)}</span>`}
     <span class="labels"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></span><time>${clock(t.duration)}</time>
@@ -82,7 +82,7 @@ export async function listeningPage(req,env){
 <title>${title} — Música</title><meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer"><meta name="theme-color" content="#121113">
 <link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/listen.css?v=${release}">
-${playlist&&first?`<link rel="stylesheet" href="/list-search.css?v=${release}">`:''}
+${playlist&&first?`<link rel="stylesheet" href="/list-search.css?v=${release}"><link rel="stylesheet" href="/automatic.css?v=${release}">`:''}
 ${first?`<meta property="og:title" content="${title}"><meta property="og:site_name" content="Música">
 <meta property="og:description" content="${description}">
 <meta property="og:image" content="${esc(new URL(first.cover||'/img/onda-192.png',url.origin).href)}">

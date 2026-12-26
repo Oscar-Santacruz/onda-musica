@@ -1,10 +1,9 @@
 import {clean,searchWords,songIndex} from './search.js?v=32'
+import {automaticGroups,creditedArtists as credits} from './automatic.js?v=33'
+import {mixShelf,safeText as escape} from './mix-shelf.js?v=33'
 import {icon} from './icons.js?v=24'
 
 // Keep filtering independent of playback. Only choosing a result starts a new queue.
-function credits(song){
-  return String(song.artist||'').split(/\s+(?:feat(?:uring)?\.?|ft\.?|x|vs\.?|\/)\s+|\s*;\s*/i).map(v=>v.trim()).filter(Boolean)
-}
 export function filterTracks(songs,term,artist=''){
   const words=searchWords(term),chosen=clean(artist)
   if(!words.length&&!chosen)return songs
@@ -22,25 +21,29 @@ export function artistNames(songs){
   }
   return [...names.values()].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base',numeric:true}))
 }
-const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 export function playlistFilter(){
   let id=null,songs=[],term='',artist='',names=[],visible=[]
+  const shelf=mixShelf()
+  let groups=[],group=null
+  const mixes=()=>shelf.view(groups,{layout:'inline',scope:id,active:group?.id})
   function update(){
-    visible=filterTracks(songs,term,artist)
+    visible=filterTracks(group?.songs||songs,term,artist)
     return visible
   }
-  function open(key,tracks){
-    if(id!==key){term='';artist=''}
+  function open(key,tracks,{automatic=false,dislikes=[]}={}){
+    if(id!==key){term='';artist='';group=null}
+    groups=automatic?automaticGroups(tracks,dislikes):[]
+    group=groups.find(g=>g.id===group?.id)||null
     id=key
     songs=tracks
     names=artistNames(songs)
     if(artist&&!names.includes(artist))artist=''
     return update()
   }
-  const active=()=>!!(term||artist)
+  const active=()=>!!(term||artist||group)
   const summary=()=>!active()?'':!visible.length?'Sin coincidencias':visible.length+' de '+songs.length
   function markup(){
-    return `<div class="list-find" role="search" aria-label="Filtrar esta lista">
+    return `${groups.length?`<div class="lf-mixes">${mixes()}</div>`:''}<div class="list-find" role="search" aria-label="Filtrar esta lista">
       <div class="lf-input">${icon('search',20)}
         <input id="lf-query" type="search" aria-label="Buscar en esta lista" placeholder="Buscar en esta lista" autocomplete="off" enterkeyhint="search" value="${escape(term)}">
         <button type="button" id="lf-clear" aria-label="Quitar filtros" ${active()?'':'hidden'}>${icon('close',21)}</button>
@@ -57,21 +60,30 @@ export function playlistFilter(){
     const input=root.querySelector('#lf-query'),select=root.querySelector('#lf-artist')
     if(!input||!select)return
     const clear=root.querySelector('#lf-clear'),count=root.querySelector('.lf-count')
-    function apply(){
+    function apply(play=false){
       term=input.value
       artist=select.value
       update()
       clear.hidden=!active()
       count.textContent=summary()
-      changed(visible)
+      changed(visible,play)
     }
-    clear.onclick=()=>{
+    const box=groups.length&&root.querySelector('.lf-mixes')
+    function pick(item){
+      group=item
       input.value=select.value=''
-      apply()
-      input.focus({preventScroll:true})
+      if(box){
+        box.innerHTML=mixes()
+        shelf.bind(box,pick)
+      }
+      apply(!!item)
+      if(item)box?.querySelector('summary')?.focus({preventScroll:true})
+      else input.focus({preventScroll:true})
     }
-    input.oninput=apply
-    select.onchange=apply
+    if(box)shelf.bind(box,pick)
+    clear.onclick=()=>pick(null)
+    input.oninput=()=>apply()
+    select.onchange=()=>apply()
     input.onkeydown=e=>{
       if(e.key==='Escape'&&active()){
         e.stopPropagation()

@@ -1,4 +1,4 @@
-import {playlistFilter} from './list-search.js?v=32'
+import {playlistFilter} from './list-search.js?v=33'
 import {streamWatch} from './stream-watch.js?v=31'
 import {meter,deviceMode,enabled,setEnabled} from './meter.js?v=19'
 import {requestPlayback,bindTimeline,listenKeys} from './audio-system.js?v=18'
@@ -216,14 +216,18 @@ if(playlist){
   const find=$('#listen-find')
   if(find){
     const filter=playlistFilter()
-    const songs=rows.map((row,id)=>({id,title:row.querySelector('b').textContent,artist:row.querySelector('.labels span').textContent}))
-    filter.open('shared',songs)
+    const songs=rows.map((row,id)=>({id,genre:row.dataset.genre,duration:+row.dataset.duration,title:row.querySelector('b').textContent,artist:row.querySelector('.labels span').textContent}))
+    filter.open('shared',songs,{automatic:true})
     find.innerHTML=filter.markup()
-    filter.bind(find,shown=>{
+    filter.bind(find,(shown,launch)=>{
       selection=filter.active?shown.map(t=>t.id):initial
       const ids=new Set(selection)
       rows.forEach((row,i)=>{row.parentElement.hidden=!ids.has(i)})
       play.disabled=!selection.length&&audio.paused
+      if(launch&&selection.length){
+        setOrder(selection[0])
+        select(order[0])
+      }
     })
   }
   rows.forEach((row,i)=>row.onclick=()=>choose(i))
